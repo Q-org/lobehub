@@ -281,7 +281,7 @@ export const unzipFile = async (zipFile: File): Promise<File[]> => {
 
               const outputNameKey = fileName.toLocaleLowerCase('en-US');
               if (outputNames.has(outputNameKey)) {
-                fail(new Error(\`ZIP archive contains duplicate output filename: \${fileName}\`), file);
+                fail(new Error('ZIP archive contains duplicate output filename: ' + fileName), file);
                 return;
               }
               outputNames.add(outputNameKey);
