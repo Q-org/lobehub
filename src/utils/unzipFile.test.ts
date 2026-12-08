@@ -543,4 +543,28 @@ describe('unzipFile', () => {
     await expect(unzipFile(archive)).rejects.toThrow(/too many entries/i);
   });
 
+
+  it('rejects entries whose declared extracted size exceeds the limit', async () => {
+    const zipped = await new Promise<Uint8Array>((resolve, reject) => {
+      zip({ 'large.txt': new TextEncoder().encode('small payload') }, (error, data) => {
+        if (error) reject(error);
+        else resolve(data);
+      });
+    });
+    const tampered = new Uint8Array(zipped);
+    const view = new DataView(tampered.buffer);
+    let centralDirectoryOffset = -1;
+    for (let offset = 0; offset <= tampered.length - 46; offset++) {
+      if (view.getUint32(offset, true) === 0x02014b50) {
+        centralDirectoryOffset = offset;
+        break;
+      }
+    }
+    if (centralDirectoryOffset < 0) throw new Error('Test ZIP central directory not found');
+    view.setUint32(centralDirectoryOffset + 24, 100 * 1024 * 1024 + 1, true);
+
+    const archive = new File([tampered], 'oversized.zip', { type: 'application/zip' });
+    await expect(unzipFile(archive)).rejects.toThrow(/maximum extracted file size/i);
+  });
+
 });
