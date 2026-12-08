@@ -75,7 +75,7 @@ export async function resolveQOrgSource(
     `https://api.github.com/repos/${locator.repository}/contents/${encodedPath}` +
     `?ref=${encodeURIComponent(locator.commit_sha)}`;
 
-  const headers: HeadersInit = {
+  const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
   };
