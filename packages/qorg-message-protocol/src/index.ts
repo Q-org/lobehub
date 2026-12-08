@@ -55,7 +55,7 @@ const forwardedMessageSchema = z
 export const QOrgMessageSchema = z
   .object({
     message_id: z.string().min(1),
-    authored_at_utc: z.string().datetime({ offset: true }),
+    authored_at_utc: z.string().datetime(),
     from: z.string().min(1),
     to: z.array(z.string().min(1)).min(1),
     conversation_id: z.string().min(1),
@@ -68,16 +68,7 @@ export const QOrgMessageSchema = z
     references: z.array(z.record(z.string(), z.unknown())),
     forwarded_message: forwardedMessageSchema.optional(),
   })
-  .passthrough()
-  .superRefine((message, context) => {
-    if (message.forwarded_message && message.message_type !== 'NOTICE') {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['message_type'],
-        message: 'A reference-forward must use an existing informational message type, normally NOTICE',
-      });
-    }
-  });
+  .passthrough();
 
 export type QOrgMessage = z.infer<typeof QOrgMessageSchema>;
 
