@@ -41,6 +41,103 @@ const MAX_ZIP_FILE_COUNT = 50_000;
 const MAX_ZIP_FILE_SIZE = 64 * 1024 * 1024;
 const MAX_ZIP_TOTAL_SIZE = 128 * 1024 * 1024;
 
+/**
+ * Validate declared ZIP sizes from the central directory before fflate allocates
+ * decompressed entry buffers. fflate's unzip filter errors are surfaced as a
+ * generic unzip error, so security-limit decisions must happen before calling it.
+ */
+const validateZipLimits = (buffer: Buffer): void => {
+  const minimumEocdLength = 22;
+  const maxCommentLength = 0xffff;
+  const searchStart = Math.max(0, buffer.length - minimumEocdLength - maxCommentLength);
+  let eocdOffset = -1;
+
+  for (let offset = buffer.length - minimumEocdLength; offset >= searchStart; offset -= 1) {
+    if (
+      buffer.readUInt32LE(offset) === 0x06054b50 &&
+      offset + minimumEocdLength + buffer.readUInt16LE(offset + 20) === buffer.length
+    ) {
+      eocdOffset = offset;
+      break;
+    }
+  }
+
+  if (eocdOffset < 0) throw new SkillParseError('Invalid ZIP: end of central directory not found');
+
+  const diskNumber = buffer.readUInt16LE(eocdOffset + 4);
+  const centralDirectoryDisk = buffer.readUInt16LE(eocdOffset + 6);
+  const entriesOnDisk = buffer.readUInt16LE(eocdOffset + 8);
+  const entryCount = buffer.readUInt16LE(eocdOffset + 10);
+  const centralDirectorySize = buffer.readUInt32LE(eocdOffset + 12);
+  const centralDirectoryOffset = buffer.readUInt32LE(eocdOffset + 16);
+
+  if (diskNumber !== 0 || centralDirectoryDisk !== 0 || entriesOnDisk !== entryCount) {
+    throw new SkillParseError('Multi-disk ZIP archives are not supported');
+  }
+  if (
+    entryCount === 0xffff ||
+    centralDirectorySize === 0xffffffff ||
+    centralDirectoryOffset === 0xffffffff
+  ) {
+    throw new SkillParseError('ZIP64 archives are not supported');
+  }
+  if (
+    centralDirectoryOffset + centralDirectorySize > eocdOffset ||
+    centralDirectoryOffset + centralDirectorySize > buffer.length
+  ) {
+    throw new SkillParseError('Invalid ZIP: central directory is out of bounds');
+  }
+  if (entryCount > MAX_ZIP_FILE_COUNT) {
+    throw new SkillParseError(
+      `Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`,
+    );
+  }
+
+  let offset = centralDirectoryOffset;
+  let totalSize = 0;
+
+  for (let index = 0; index < entryCount; index += 1) {
+    if (offset + 46 > centralDirectoryOffset + centralDirectorySize) {
+      throw new SkillParseError('Invalid ZIP: truncated central directory entry');
+    }
+    if (buffer.readUInt32LE(offset) !== 0x02014b50) {
+      throw new SkillParseError('Invalid ZIP: invalid central directory entry signature');
+    }
+
+    const uncompressedSize = buffer.readUInt32LE(offset + 24);
+    const nameLength = buffer.readUInt16LE(offset + 28);
+    const extraLength = buffer.readUInt16LE(offset + 30);
+    const commentLength = buffer.readUInt16LE(offset + 32);
+    const entryLength = 46 + nameLength + extraLength + commentLength;
+
+    if (offset + entryLength > centralDirectoryOffset + centralDirectorySize) {
+      throw new SkillParseError('Invalid ZIP: central directory entry is out of bounds');
+    }
+    if (uncompressedSize === 0xffffffff) {
+      throw new SkillParseError('ZIP64 archives are not supported');
+    }
+    if (uncompressedSize > MAX_ZIP_FILE_SIZE) {
+      const name = buffer.toString('utf8', offset + 46, offset + 46 + nameLength);
+      throw new SkillParseError(
+        `Skill package file "${name}" exceeds the ${MAX_ZIP_FILE_SIZE} byte single-file limit`,
+      );
+    }
+
+    totalSize += uncompressedSize;
+    if (totalSize > MAX_ZIP_TOTAL_SIZE) {
+      throw new SkillParseError(
+        `Skill package exceeds the ${MAX_ZIP_TOTAL_SIZE} byte total extracted size limit`,
+      );
+    }
+
+    offset += entryLength;
+  }
+
+  if (offset !== centralDirectoryOffset + centralDirectorySize) {
+    throw new SkillParseError('Invalid ZIP: central directory size does not match its entries');
+  }
+};
+
 export interface ParseZipOptions extends ParseSkillMdOptions {
   /**
    * Base path within the ZIP to look for SKILL.md
@@ -304,37 +401,13 @@ export class SkillParser {
    * Unzip Buffer using fflate
    */
   private unzipBuffer(buffer: Buffer): Promise<Record<string, Uint8Array>> {
+    validateZipLimits(buffer);
+
     return new Promise((resolve, reject) => {
-      let fileCount = 0;
-      let totalSize = 0;
-      fflateUnzip(
-        new Uint8Array(buffer),
-        {
-          filter(entry) {
-            if (++fileCount > MAX_ZIP_FILE_COUNT) {
-              throw new SkillParseError(
-                `Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`,
-              );
-            }
-            if (entry.originalSize > MAX_ZIP_FILE_SIZE) {
-              throw new SkillParseError(
-                `Skill package file "${entry.name}" exceeds the ${MAX_ZIP_FILE_SIZE} byte single-file limit`,
-              );
-            }
-            totalSize += entry.originalSize;
-            if (totalSize > MAX_ZIP_TOTAL_SIZE) {
-              throw new SkillParseError(
-                `Skill package exceeds the ${MAX_ZIP_TOTAL_SIZE} byte total extracted size limit`,
-              );
-            }
-            return true;
-          },
-        },
-        (error, unzipped) => {
-          if (error) reject(new SkillParseError('Failed to unzip buffer', error));
-          else resolve(unzipped);
-        },
-      );
+      fflateUnzip(new Uint8Array(buffer), (error, unzipped) => {
+        if (error) reject(new SkillParseError('Failed to unzip buffer', error));
+        else resolve(unzipped);
+      });
     });
   }
 
