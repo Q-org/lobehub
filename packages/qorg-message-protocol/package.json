@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run --silent='passed-only'",
+    "test": "vitest run --config vitest.config.ts --silent='passed-only'",
     "test:coverage": "vitest run --coverage --silent='passed-only'"
   },
   "dependencies": {
