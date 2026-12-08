@@ -43,4 +43,4 @@ jobs:
         run: pnpm --filter @lobechat/qorg-message-protocol test
 
       - name: Type-check protocol package
-        run: pnpm exec tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --strict --skipLibCheck packages/qorg-message-protocol/src/index.ts
+        run: pnpm exec tsc --noEmit -p packages/qorg-message-protocol/tsconfig.json
