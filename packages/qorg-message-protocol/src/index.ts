@@ -153,3 +153,11 @@ export function parseQOrgMessage(
 export function isQOrgMessageValidationError(error: unknown): error is QOrgMessageValidationError {
   return error instanceof QOrgMessageValidationError;
 }
+
+export {
+  QOrgSourceResolutionError,
+  resolveQOrgSource,
+  type GitHubFetch,
+  type QOrgSourceLocator,
+  type ResolvedQOrgSource,
+} from './source-resolver';
