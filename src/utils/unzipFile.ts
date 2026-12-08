@@ -7,11 +7,11 @@ const MAX_EXTRACTED_FILE_SIZE = 100 * 1024 * 1024;
 const MAX_EXTRACTED_TOTAL_SIZE = 200 * 1024 * 1024;
 
 const validateEntryPath = (name: string): { normalizedName: string; segments: string[] } => {
-  if (!name || name.includes('\\0') || /[\\u0001-\\u001f\\u007f]/.test(name)) {
+  if (!name || name.includes('\0') || /[\u0001-\u001f\u007f]/.test(name)) {
     throw new Error('Invalid ZIP archive: unsafe entry filename');
   }
 
-  const normalizedName = name.replace(/\\\\/g, '/');
+  const normalizedName = name.replace(/\\/g, '/');
   const segments = normalizedName.split('/');
   if (
     normalizedName.startsWith('/') ||
@@ -117,19 +117,7 @@ const validateZipArchive = (bytes: Uint8Array): string[] => {
       throw new Error('Invalid ZIP archive: entry filename is not valid UTF-8');
     }
 
-    if (!name || name.includes('\0') || /[\u0001-\u001f\u007f]/.test(name)) {
-      throw new Error('Invalid ZIP archive: unsafe entry filename');
-    }
-
-    const normalizedName = name.replace(/\\/g, '/');
-    const segments = normalizedName.split('/');
-    if (
-      normalizedName.startsWith('/') ||
-      /^[a-zA-Z]:/.test(normalizedName) ||
-      segments.includes('..')
-    ) {
-      throw new Error('ZIP archive contains an unsafe path');
-    }
+    const { normalizedName } = validateEntryPath(name);
     if (seenPaths.has(normalizedName)) {
       throw new Error('ZIP archive contains duplicate entry paths');
     }
@@ -233,13 +221,14 @@ export const unzipFile = async (zipFile: File): Promise<File[]> => {
         const outputNames = new Set<string>();
 
         for (const [archivePath, data] of Object.entries(unzipped)) {
-          const normalizedPath = archivePath.replace(/\\/g, '/');
-          const segments = normalizedPath.split('/');
+          // Validate the name fflate actually decoded as well as the
+          // central-directory name checked above (ZIP headers can disagree).
+          const { normalizedName, segments } = validateEntryPath(archivePath);
           const fileName = segments.at(-1) || '';
 
           // Skip directories, hidden path segments, and macOS metadata.
           if (
-            normalizedPath.endsWith('/') ||
+            normalizedName.endsWith('/') ||
             segments.some((segment) => segment.startsWith('.')) ||
             segments.includes('__MACOSX')
           ) {
