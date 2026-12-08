@@ -42,7 +42,7 @@ const forwardedMessageSchema = z
     message_id: z.string().min(1),
     from: z.string().min(1),
     to: z.array(z.string().min(1)).min(1),
-    authored_at_utc: z.string().datetime({ offset: true }),
+    authored_at_utc: z.string().datetime(),
     message_type: z.enum(MESSAGE_TYPES),
     subject: z.string().min(1),
     source: sourceSchema,
