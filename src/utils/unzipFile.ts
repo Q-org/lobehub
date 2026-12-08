@@ -1,4 +1,4 @@
-import { unzip } from 'fflate';
+import { Unzip, UnzipInflate } from 'fflate';
 
 /** ZIP limits keep untrusted archives from exhausting browser memory. */
 const MAX_ZIP_FILE_SIZE = 50 * 1024 * 1024;
@@ -208,56 +208,112 @@ export const unzipFile = async (zipFile: File): Promise<File[]> => {
   });
   const uint8Array = new Uint8Array(arrayBuffer);
   const entryNames = validateZipArchive(uint8Array);
+  const centralDirectoryNames = new Set(entryNames);
 
   return new Promise((resolve, reject) => {
-    unzip(uint8Array, (error, unzipped) => {
-      if (error) {
-        reject(error);
-        return;
-      }
+    const unzipper = new Unzip();
+    unzipper.register(UnzipInflate);
 
+    const extractedFiles: File[] = [];
+    const outputNames = new Set<string>();
+    let startedEntries = 0;
+    let completedEntries = 0;
+    let actualTotalSize = 0;
+    let failure: Error | undefined;
+
+    const fail = (error: unknown, file?: { terminate: () => void }) => {
+      if (failure) return;
+      failure = error instanceof Error ? error : new Error('Failed to extract ZIP archive');
+      file?.terminate();
+    };
+
+    unzipper.onfile = (file) => {
+      startedEntries++;
       try {
-        const extractedFiles: File[] = [];
-        const outputNames = new Set<string>();
-
-        for (const [archivePath, data] of Object.entries(unzipped)) {
-          // Validate the name fflate actually decoded as well as the
-          // central-directory name checked above (ZIP headers can disagree).
-          const { normalizedName, segments } = validateEntryPath(archivePath);
-          const fileName = segments.at(-1) || '';
-
-          // Skip directories, hidden path segments, and macOS metadata.
-          if (
-            normalizedName.endsWith('/') ||
-            segments.some((segment) => segment.startsWith('.')) ||
-            segments.includes('__MACOSX')
-          ) {
-            continue;
-          }
-
-          if (!fileName || fileName === '.' || fileName === '..') {
-            throw new Error('ZIP archive contains an invalid filename');
-          }
-          const outputNameKey = fileName.toLocaleLowerCase('en-US');
-          if (outputNames.has(outputNameKey)) {
-            throw new Error(`ZIP archive contains duplicate output filename: ${fileName}`);
-          }
-          outputNames.add(outputNameKey);
-
-          const blob = new Blob([new Uint8Array(data)], { type: getFileType(fileName) });
-          extractedFiles.push(new File([blob], fileName, { type: getFileType(fileName) }));
+        // Validate the local-header name too: it is the name fflate actually
+        // exposes while streaming and need not match the central directory.
+        const { normalizedName, segments } = validateEntryPath(file.name);
+        if (!centralDirectoryNames.has(file.name)) {
+          throw new Error('Invalid ZIP archive: local and central entry names differ');
         }
 
-        // fflate may omit directory records from its result. Every returned
-        // file must nevertheless have originated in the validated directory.
-        if (Object.keys(unzipped).length > entryNames.length) {
-          throw new Error('Invalid ZIP archive: unexpected extracted entries');
+        const fileName = segments.at(-1) || '';
+        const isDirectory = normalizedName.endsWith('/');
+        const isFiltered =
+          isDirectory ||
+          segments.some((segment) => segment.startsWith('.')) ||
+          segments.includes('__MACOSX');
+
+        if (file.originalSize !== undefined && file.originalSize > MAX_EXTRACTED_FILE_SIZE) {
+          throw new Error('ZIP entry exceeds the maximum extracted file size');
         }
 
-        resolve(extractedFiles);
-      } catch (validationError) {
-        reject(validationError);
+        let fileSize = 0;
+        const chunks: Uint8Array[] = [];
+
+        file.ondata = (error, data, final) => {
+          if (failure) return;
+          if (error) {
+            fail(error, file);
+            return;
+          }
+
+          fileSize += data.length;
+          actualTotalSize += data.length;
+          if (fileSize > MAX_EXTRACTED_FILE_SIZE) {
+            fail(new Error('ZIP entry exceeds the maximum extracted file size'), file);
+            return;
+          }
+          if (actualTotalSize > MAX_EXTRACTED_TOTAL_SIZE) {
+            fail(new Error('ZIP archive exceeds the maximum total extracted size'), file);
+            return;
+          }
+
+          if (!isFiltered && data.length > 0) chunks.push(data);
+
+          if (final) {
+            completedEntries++;
+            if (!isFiltered) {
+              if (!fileName || fileName === '.' || fileName === '..') {
+                fail(new Error('ZIP archive contains an invalid filename'), file);
+                return;
+              }
+
+              const outputNameKey = fileName.toLocaleLowerCase('en-US');
+              if (outputNames.has(outputNameKey)) {
+                fail(new Error(\`ZIP archive contains duplicate output filename: \${fileName}\`), file);
+                return;
+              }
+              outputNames.add(outputNameKey);
+              const mimeType = getFileType(fileName);
+              extractedFiles.push(new File([new Blob(chunks, { type: mimeType })], fileName, {
+                type: mimeType,
+              }));
+            }
+          }
+        };
+
+        file.start();
+      } catch (error) {
+        fail(error, file);
       }
-    });
+    };
+
+    try {
+      unzipper.push(uint8Array, true);
+    } catch (error) {
+      fail(error);
+    }
+
+    if (failure) {
+      reject(failure);
+      return;
+    }
+    if (startedEntries !== entryNames.length || completedEntries !== startedEntries) {
+      reject(new Error('Invalid ZIP archive: entry count does not match its directory'));
+      return;
+    }
+
+    resolve(extractedFiles);
   });
 };
