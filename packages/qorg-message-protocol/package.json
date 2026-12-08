@@ -1,5 +1,5 @@
 {
-  "name": "@qorg/message-protocol",
+  "name": "@lobechat/qorg-message-protocol",
   "version": "0.1.0",
   "private": true,
   "description": "Q-org canonical Message protocol parser and validator for LobeHub integrations",
@@ -7,7 +7,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run --silent='passed-only'"
+    "test": "vitest run --silent='passed-only'",
+    "test:coverage": "vitest run --coverage --silent='passed-only'"
   },
   "dependencies": {
     "yaml": "^2.9.0",
