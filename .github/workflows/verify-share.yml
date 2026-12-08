@@ -149,7 +149,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ "$SAME_REPO" = 'true' ]; then
+          if [ "$SAME_REPO" = 'true' ] && [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
             set -- --preview-alias "pr${PR}" --tag "${HEAD_SHA::7}" \
               --message "PR-${PR} ${GITHUB_ACTOR} ${GITHUB_REPOSITORY}@${HEAD_SHA::7} run ${GITHUB_RUN_ID}"
           else
@@ -168,7 +168,7 @@ jobs:
             echo "::error::worker bundle ${gzip_kib} KiB gzip exceeds the 8 MiB guard (plan limit is 10 MiB)"
             exit 1
           fi
-          if [ "$SAME_REPO" = 'true' ]; then
+          if [ "$SAME_REPO" = 'true' ] && [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
             echo "Preview: https://pr${PR}-lobehub-share-preview.lobeobjects-tg.workers.dev" >> "$GITHUB_STEP_SUMMARY"
           fi
         working-directory: apps/share
@@ -177,10 +177,15 @@ jobs:
         if: steps.detect.outputs.should_build == 'true' && env.SAME_REPO == 'true'
         shell: bash
         env:
+          HAS_CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN != '' || secrets.CLOUDFLARE_API_TOKEN != '' }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
+          if [ "$HAS_CLOUDFLARE_TOKEN" != 'true' ]; then
+            echo "Cloudflare credentials unavailable; skipping preview comment."
+            exit 0
+          fi
           # Matched on a marker rather than `gh pr comment --edit-last`, which edits the
           # last comment by this actor — and other workflows in this repo comment as the
           # same bot, so it would rewrite one of theirs.

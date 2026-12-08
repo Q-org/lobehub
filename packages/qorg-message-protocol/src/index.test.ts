@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  isQOrgMessageValidationError,
+  parseQOrgMessage,
+} from './index';
+
+const sha = 'a'.repeat(40);
+
+const normalMessage = `---
+message_id: "L4-MSG-20261208-001"
+authored_at_utc: "2026-12-08T03:00:00Z"
+from: "L4-Executor"
+to:
+  - "GPT-Assistant"
+conversation_id: "qorg-integration"
+task_id: null
+protocol_version: "1.0"
+message_type: "REPORT"
+message_status: "STORED"
+related_messages: []
+supersedes: null
+references: []
+---
+
+Report body.
+`;
+
+const forwardedMessage = `---
+message_id: "GPT-Assistant-MSG-20261208-001"
+authored_at_utc: "2026-12-08T03:00:00Z"
+from: "GPT-Assistant"
+to:
+  - "L4-Executor"
+conversation_id: "qorg-integration"
+task_id: null
+protocol_version: "1.0"
+message_type: "NOTICE"
+message_status: "STORED"
+related_messages: []
+supersedes: null
+references: []
+forwarded_message:
+  message_id: "GPT-Assistant-MSG-20261207-021"
+  from: "GPT-Assistant"
+  to:
+    - "Q-org/wei-agent"
+  authored_at_utc: "2026-12-07T09:18:24Z"
+  message_type: "DECISION"
+  subject: "Header-only forwarding rule"
+  source:
+    repository: "Q-org/wei-agent"
+    path: ".agent/messages/GPT-Assistant/outbox/GPT-Assistant-MSG-20261207-021-header-only-forwarding-rule.md"
+    ref: "main"
+    commit_sha: "${sha}"
+    blob_sha: "${sha}"
+    canonical_url: "https://github.com/Q-org/wei-agent/blob/main/.agent/messages/example.md"
+    reference_status: "READ_AND_VERIFIED"
+  forwarding_purpose: "Notify recipient of the rule"
+  requested_recipient_action: "Read the source message"
+  content_copied: false
+---
+`;
+
+describe('parseQOrgMessage', () => {
+  it('parses a normal canonical Message and keeps its Markdown body separate', () => {
+    const parsed = parseQOrgMessage(normalMessage, { requireStored: true });
+
+    expect(parsed.metadata.message_id).toBe('L4-MSG-20261208-001');
+    expect(parsed.body.trim()).toBe('Report body.');
+  });
+
+  it('parses a header-only formal reference-forward', () => {
+    const parsed = parseQOrgMessage(forwardedMessage, { requireStored: true });
+
+    expect(parsed.metadata.forwarded_message?.content_copied).toBe(false);
+    expect(parsed.body).toBe('');
+  });
+
+  it('rejects a formal forward that copies a body', () => {
+    expect(() => parseQOrgMessage(`${forwardedMessage}\nCopied summary.\n`)).toThrow(
+      'must be header-only',
+    );
+  });
+
+  it('rejects unknown message types', () => {
+    const invalid = normalMessage.replace('message_type: "REPORT"', 'message_type: "FORWARD"');
+
+    expect(() => parseQOrgMessage(invalid)).toThrow('message_type');
+  });
+
+  it('rejects duplicate YAML keys', () => {
+    const invalid = normalMessage.replace('message_status: "STORED"', 'message_status: "STORED"\nmessage_status: "DRAFT"');
+
+    expect(() => parseQOrgMessage(invalid)).toThrow();
+  });
+
+  it('can require STORED for published canonical records', () => {
+    const draft = normalMessage.replace('message_status: "STORED"', 'message_status: "DRAFT"');
+
+    expect(() => parseQOrgMessage(draft, { requireStored: true })).toThrow('must be STORED');
+  });
+
+  it('exposes a typed validation error', () => {
+    try {
+      parseQOrgMessage('not a message');
+    } catch (error) {
+      expect(isQOrgMessageValidationError(error)).toBe(true);
+    }
+  });
+});
