@@ -288,9 +288,46 @@ describe('readDatasetPackageArchive', () => {
   });
 
   it('rejects ZIP64 metadata', () => {
-    const bytes = zipSync({
-      'dataset.json': [manifestBytes, { extra: { 1: new Uint8Array(16) } }],
-    });
+    // Build valid ZIP64 extra-field records directly. fflate's fixture writer
+    // rejects the reserved ZIP64 field before the parser can inspect it.
+    const addZip64Extra = (input: Uint8Array) => {
+      const field = new Uint8Array(20);
+      const fieldView = viewOf(field);
+      fieldView.setUint16(0, 0x0001, true);
+      fieldView.setUint16(2, 16, true);
+
+      const localView = viewOf(input);
+      const localNameLength = localView.getUint16(26, true);
+      const localExtraOffset = 30 + localNameLength;
+      const withLocalExtra = new Uint8Array(input.length + field.length);
+      withLocalExtra.set(input.subarray(0, localExtraOffset));
+      withLocalExtra.set(field, localExtraOffset);
+      withLocalExtra.set(input.subarray(localExtraOffset), localExtraOffset + field.length);
+      const withLocalView = viewOf(withLocalExtra);
+      withLocalView.setUint16(28, field.length, true);
+      const localEnd = withLocalExtra.length - 22;
+      withLocalView.setUint32(
+        localEnd + 16,
+        withLocalView.getUint32(localEnd + 16, true) + field.length,
+        true,
+      );
+
+      const central = directoryEntries(withLocalExtra)[0];
+      const centralNameLength = viewOf(withLocalExtra).getUint16(central + 28, true);
+      const centralExtraOffset = central + 46 + centralNameLength;
+      const output = new Uint8Array(withLocalExtra.length + field.length);
+      output.set(withLocalExtra.subarray(0, centralExtraOffset));
+      output.set(field, centralExtraOffset);
+      output.set(withLocalExtra.subarray(centralExtraOffset), centralExtraOffset + field.length);
+
+      const outputView = viewOf(output);
+      outputView.setUint16(central + 30, field.length, true);
+      const end = output.length - 22;
+      outputView.setUint32(end + 12, outputView.getUint32(end + 12, true) + field.length, true);
+      return output;
+    };
+
+    const bytes = addZip64Extra(archive());
     expect(() => readDatasetPackageArchive(bytes)).toThrow('ZIP64');
   });
 
