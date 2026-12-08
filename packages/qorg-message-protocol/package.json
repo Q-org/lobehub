@@ -1,0 +1,19 @@
+{
+  "name": "@qorg/message-protocol",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Q-org canonical Message protocol parser and validator for LobeHub integrations",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --silent='passed-only'"
+  },
+  "dependencies": {
+    "yaml": "^2.9.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "vitest": "3.2.4"
+  }
+}
