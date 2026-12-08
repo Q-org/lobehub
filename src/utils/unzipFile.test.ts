@@ -480,4 +480,67 @@ describe('unzipFile', () => {
     const extractedContent = await extractedFiles[0].text();
     expect(extractedContent).toBe(originalContent);
   });
+
+  it('rejects path traversal entries before extracting files', async () => {
+    const zipped = await new Promise<Uint8Array>((resolve, reject) => {
+      zip({ '../escape.txt': new TextEncoder().encode('outside') }, (error, data) => {
+        if (error) reject(error);
+        else resolve(data);
+      });
+    });
+    const archive = new File([new Uint8Array(zipped)], 'unsafe.zip', { type: 'application/zip' });
+
+    await expect(unzipFile(archive)).rejects.toThrow(/unsafe path/i);
+  });
+
+  it('rejects absolute paths in ZIP entries', async () => {
+    const zipped = await new Promise<Uint8Array>((resolve, reject) => {
+      zip({ '/absolute.txt': new TextEncoder().encode('outside') }, (error, data) => {
+        if (error) reject(error);
+        else resolve(data);
+      });
+    });
+    const archive = new File([new Uint8Array(zipped)], 'absolute.zip', { type: 'application/zip' });
+
+    await expect(unzipFile(archive)).rejects.toThrow(/unsafe path/i);
+  });
+
+  it('rejects duplicate output filenames from different folders', async () => {
+    const zipped = await new Promise<Uint8Array>((resolve, reject) => {
+      zip(
+        {
+          'first/report.txt': new TextEncoder().encode('first'),
+          'second/report.txt': new TextEncoder().encode('second'),
+        },
+        (error, data) => {
+          if (error) reject(error);
+          else resolve(data);
+        },
+      );
+    });
+    const archive = new File([new Uint8Array(zipped)], 'duplicates.zip', {
+      type: 'application/zip',
+    });
+
+    await expect(unzipFile(archive)).rejects.toThrow(/duplicate output filename/i);
+  });
+
+  it('rejects archives with too many entries before decompression', async () => {
+    const files: Record<string, Uint8Array> = {};
+    for (let index = 0; index < 1_001; index++) {
+      files[`file-${index}.txt`] = new Uint8Array([index % 255]);
+    }
+    const zipped = await new Promise<Uint8Array>((resolve, reject) => {
+      zip(files, (error, data) => {
+        if (error) reject(error);
+        else resolve(data);
+      });
+    });
+    const archive = new File([new Uint8Array(zipped)], 'many-files.zip', {
+      type: 'application/zip',
+    });
+
+    await expect(unzipFile(archive)).rejects.toThrow(/too many entries/i);
+  });
+
 });
