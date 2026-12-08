@@ -159,7 +159,9 @@ const waitForNextReady = async () => {
 
 const prewarmNextRootCompile = async () => {
   const startedAt = Date.now();
-  const response = await fetch(nextRootUrl, { signal: AbortSignal.timeout(120_000) });
+  // Windows: increase timeout to 180s for large monorepo first compile
+  const timeoutMs = isWindows ? 180_000 : 120_000;
+  const response = await fetch(nextRootUrl, { signal: AbortSignal.timeout(timeoutMs) });
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(2);
   console.log(
     `✅ Next prewarm request finished (${response.status}) in ${elapsed}s ${nextRootUrl}`,

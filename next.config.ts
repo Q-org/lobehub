@@ -1,4 +1,4 @@
-import { defineConfig } from './src/libs/next/config/define-config';
+﻿import { defineConfig } from './src/libs/next/config/define-config';
 
 const isVercel = !!process.env.VERCEL_ENV;
 
@@ -20,6 +20,7 @@ const vercelConfig = {
   },
 };
 const nextConfig = defineConfig({
+  allowedDevOrigins: ['192.168.1.2'],
   ...(isVercel ? vercelConfig : {}),
 });
 

@@ -67,6 +67,7 @@ const PWAInstall = memo(() => {
   return (
     <PWA
       description={t('chat.description', { appName: BRANDING_NAME })}
+      disable-serviceworker={true}
       id={PWA_INSTALL_ID}
       manifest-url={'/manifest.webmanifest'}
     />

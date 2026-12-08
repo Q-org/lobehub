@@ -59,6 +59,7 @@ export const useSignIn = () => {
 
   useEffect(() => {
     const emailParam = searchParams.get('email');
+    console.info('useSignIn: emailParam from searchParams:', emailParam);
     if (emailParam) form.setFieldValue('email', emailParam);
   }, [searchParams, form]);
 
