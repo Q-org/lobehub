@@ -22,13 +22,26 @@ The parser does not perform GitHub I/O, source SHA verification, sender authenti
 
 The resolver accepts an injected fetch implementation so the caller can supply GitHub authentication without storing credentials in this package. It does not authenticate the message author, decide whether the source sender is trusted, publish notifications, or grant Task authority. GitHub Contents API responses that do not include base64 file content (including oversized-file responses) fail closed.
 
+## PostgreSQL projection and delivery queue
+
+The database schema adds three Q-org-specific tables without reusing LobeHub's chat, inbox, notification, or task tables:
+
+- `qorg_messages`: one metadata/locator projection per canonical Message. It stores repository/path/ref/commit/blob identity and protocol metadata, **not Markdown body content**.
+- `qorg_message_deliveries`: one idempotent delivery row per Message and Q-org recipient. It carries queue timing, attempts, lease fields, delivery state, and independent receipt timestamps.
+- `qorg_message_receipts`: append-only RECEIVED, READ, and ACKNOWLEDGED evidence, with an idempotency key.
+
+The recipient is a Q-org protocol identity (for example `L4-Executor`), not necessarily a LobeHub `agents.id`. A delivery row or SENT state is not proof of receipt. Only recipient-attributed receipt evidence advances RECEIVED/READ/ACKNOWLEDGED. A Task ID is a reference only; this schema does not authorize execution.
+
+The schema is not a deployed database migration. Generate and review the Drizzle migration against the target database before any staging deployment. Queue claim/settlement repository methods must use transactional row locking/lease-token fencing before workers are enabled.
+
 ## Planned integration sequence
 
 1. Protocol parser and fixture tests.
 2. GitHub source resolver with immutable commit lookup and blob verification.
-3. Durable delivery/outbox records in PostgreSQL, separate from LobeHub chat messages.
-4. Agent Gateway notification adapter carrying only Message identity and pinned source locator.
-5. Agent-side fetch, parse, source verification, and attributable ACK publication.
-6. Task authorization check before any execution action.
+3. PostgreSQL metadata projection, per-recipient durable outbox, and append-only receipts.
+4. Transactional queue claim/settlement repository with lease-token fencing.
+5. Agent Gateway notification adapter carrying only Message identity and pinned source locator.
+6. Agent-side fetch, parse, source verification, and attributable ACK publication.
+7. Task authorization check before any execution action.
 
 Do not merge these concerns into LobeHub's chat-message schema or stream-event model.
