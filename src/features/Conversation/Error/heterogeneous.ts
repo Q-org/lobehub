@@ -28,12 +28,15 @@ export const isHeterogeneousAgentStatusGuideError = (
   const { agentType, code } = value as Partial<HeterogeneousAgentSessionError>;
 
   return (
-    (agentType === 'amp' ||
+    (agentType === 'antigravity' ||
+      agentType === 'amp' ||
       agentType === 'claude-code' ||
       agentType === 'codebuddy' ||
       agentType === 'codex' ||
+      agentType === 'copilot' ||
       agentType === 'cursor' ||
       agentType === 'droid' ||
+      agentType === 'devin' ||
       agentType === 'grok-build' ||
       agentType === 'kimi-code' ||
       agentType === 'opencode' ||

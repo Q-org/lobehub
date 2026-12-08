@@ -45,6 +45,7 @@ app.post('/v1/responses', requireHeteroModelInvocation('openai-responses'), asyn
     const { response } = await invokeServerDefaultModel({
       agentType,
       model: claims.model,
+      operationId: claims.operation_id,
       payload: normalizeResponsesRequest(request, SERVER_DEFAULT_MODEL_ALIAS),
       signal: c.req.raw.signal,
       userId: String(context.get('userId')),
@@ -52,8 +53,10 @@ app.post('/v1/responses', requireHeteroModelInvocation('openai-responses'), asyn
     });
     body = response.body;
   } catch (error) {
-    const { message, status } = describeRelayFailure(error);
-    return c.json({ error: { message, type: 'api_error' } }, status);
+    const { message, retryable, status } = describeRelayFailure(error);
+    return c.json({ error: { message, type: 'api_error' } }, status, {
+      'x-should-retry': String(retryable),
+    });
   }
   if (!body) {
     return c.json({ error: { message: 'Upstream returned no stream', type: 'api_error' } }, 502);

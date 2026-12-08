@@ -1,9 +1,7 @@
 'use client';
 
 import { normalizeInterestsForStorage } from '@lobechat/const';
-import { Block, Flexbox, Icon, Input } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Block, Button, cssVar, Flexbox, Icon, Input, Text } from '@lobehub/ui';
 import { BriefcaseIcon, Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -156,12 +154,12 @@ const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
           disabled={isNavigating}
           icon={Undo2Icon}
           style={{ color: cssVar.colorTextDescription }}
-          type={'text'}
+          variant={'ghost'}
           onClick={handleBack}
         >
           {t('back')}
         </Button>
-        <Button disabled={isNavigating} type={'primary'} onClick={handleNext}>
+        <Button disabled={isNavigating} variant={'primary'} onClick={handleNext}>
           {t('next')}
         </Button>
       </Flexbox>

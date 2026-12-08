@@ -1,16 +1,25 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Flexbox, Icon, Input } from '@lobehub/ui';
-import { Alert, Button, Text } from '@lobehub/ui/base-ui';
-import { type FormInstance, type InputRef } from 'antd';
-import { Badge, Divider, Form } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import {
+  Alert,
+  Badge,
+  Button,
+  createStaticStyles,
+  Divider,
+  Flexbox,
+  Icon,
+  Input,
+  Text,
+} from '@lobehub/ui';
+import { Form, type FormInstance } from '@lobehub/ui/form';
 import { Mail } from 'lucide-react';
 import { type CSSProperties, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AuthIcons from '@/components/AuthIcons';
+import InlineErrorText from '@/components/InlineErrorText';
 import AuthCard from '@/features/AuthCard';
-import AuthAgreement, { useAuthAgreement } from '@/features/AuthShell/AuthAgreement';
+import AuthAgreement from '@/features/AuthShell/AuthAgreement';
+import { isEmbeddedAuth } from '@/features/AuthShell/embedded';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   inlineLink: css`
@@ -37,48 +46,57 @@ const getProviderName = (provider: string) =>
   provider.toLowerCase().replaceAll(/(^|[_-])([a-z])/g, (_, __, c) => c.toUpperCase());
 
 export interface SignInEmailStepProps {
+  agreementChecked: boolean;
+  continueWithAgreement: (continueAction: () => void) => void;
   disableEmailPassword?: boolean;
   form: FormInstance<{ email: string }>;
   isSocialOnly: boolean;
   lastAuthProvider?: string | null;
   loading: boolean;
   oAuthSSOProviders: string[];
-  onCheckUser: (values: { email: string }) => Promise<void>;
   onGoToSignup: () => void;
   onResetEmail: () => void;
   onSetPassword: () => void;
   onSocialSignIn: (provider: string) => void;
+  /** Why sending the "set a password" email failed, shown under the social-only hint */
+  sendError?: string;
   serverConfigInit: boolean;
   sessionExpired?: boolean;
+  setAgreementChecked: (checked: boolean) => void;
+  /** Provider whose sign-in just failed; explained under the provider buttons */
+  socialErrorProvider?: string | null;
   socialLoading: string | null;
 }
 
 export const SignInEmailStep = ({
+  agreementChecked,
+  continueWithAgreement,
   disableEmailPassword,
   form,
   isSocialOnly,
   lastAuthProvider,
   loading,
   oAuthSSOProviders,
+  sendError,
   serverConfigInit,
   sessionExpired,
+  setAgreementChecked,
+  socialErrorProvider,
   socialLoading,
-  onCheckUser,
   onGoToSignup,
   onResetEmail,
   onSetPassword,
   onSocialSignIn,
 }: SignInEmailStepProps) => {
   const { t } = useTranslation('auth');
-  const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
-  const emailInputRef = useRef<InputRef>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     emailInputRef.current?.focus();
   }, []);
 
   const divider = (
-    <Divider>
+    <Divider style={{ marginBlock: 16 }}>
       <Text fontSize={12} type={'secondary'}>
         {t('betterAuth.signin.orContinueWith')}
       </Text>
@@ -97,7 +115,14 @@ export const SignInEmailStep = ({
   const showEmailForm = !disableEmailPassword && !isSocialOnly;
 
   return (
-    <AuthCard title={t('signin.subtitle', { appName: BRANDING_NAME })}>
+    <AuthCard
+      title={
+        // Lobot's window carries no brand: the page reads as Lobot's own sign-in step.
+        isEmbeddedAuth()
+          ? t('signin.embeddedTitle')
+          : t('signin.subtitle', { appName: BRANDING_NAME })
+      }
+    >
       {sessionExpired && (
         <Alert
           showIcon
@@ -113,12 +138,13 @@ export const SignInEmailStep = ({
             const button = (
               <Button
                 block
+                htmlType="button"
                 icon={<Icon icon={AuthIcons(provider, 18)} />}
                 key={provider}
                 loading={socialLoading === provider}
                 size="large"
                 styles={{ icon: PROVIDER_ICON_STYLE }}
-                type="fill"
+                variant="secondary"
                 onClick={() =>
                   continueWithAgreement(() => {
                     onSocialSignIn(provider);
@@ -134,10 +160,10 @@ export const SignInEmailStep = ({
                 (oAuthSSOProviders.length === 1 && !disableEmailPassword));
             return showLastUsed ? (
               <Badge
-                color="var(--ant-color-info)"
+                color="var(--lobe-color-info)"
                 count={t('betterAuth.signin.lastUsed')}
                 key={provider}
-                styles={{ root: { display: 'block', width: '100%' } }}
+                style={{ display: 'block', width: '100%' }}
               >
                 {button}
               </Badge>
@@ -145,6 +171,13 @@ export const SignInEmailStep = ({
               button
             );
           })}
+          {socialErrorProvider && (
+            <InlineErrorText>
+              {t('betterAuth.signin.socialFailed', {
+                provider: getProviderName(socialErrorProvider),
+              })}
+            </InlineErrorText>
+          )}
           {showEmailForm && divider}
         </Flexbox>
       )}
@@ -152,30 +185,17 @@ export const SignInEmailStep = ({
         <Alert showIcon description={t('betterAuth.signin.ssoOnlyNoProviders')} type="warning" />
       )}
       {showEmailForm && (
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={(values) =>
-            continueWithAgreement(() => {
-              void onCheckUser(values as { email: string });
-            })
-          }
-        >
-          <Form.Item
+        <Form form={form} gap={0} layout="vertical">
+          <Form.Field
             name="email"
-            rules={[
-              { message: t('betterAuth.errors.emailRequired'), required: true },
-              {
-                validator: (_, value) => {
-                  if (!value) return Promise.resolve();
-                  const trimmedValue = (value as string).trim();
-                  if (EMAIL_REGEX.test(trimmedValue) || USERNAME_REGEX.test(trimmedValue)) {
-                    return Promise.resolve();
-                  }
-                  return Promise.reject(new Error(t('betterAuth.errors.emailInvalid')));
-                },
-              },
-            ]}
+            style={{ gap: 0, paddingBlock: '0 24px' }}
+            validateOn="submit"
+            validate={(value: string) => {
+              if (!value) return t('betterAuth.errors.emailRequired');
+              const trimmedValue = value.trim();
+              if (EMAIL_REGEX.test(trimmedValue) || USERNAME_REGEX.test(trimmedValue)) return;
+              return t('betterAuth.errors.emailInvalid');
+            }}
           >
             <Input
               autoComplete="username"
@@ -186,9 +206,9 @@ export const SignInEmailStep = ({
               size="large"
               style={{ padding: 6 }}
             />
-          </Form.Item>
+          </Form.Field>
           <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
-          <Button block htmlType="submit" loading={loading} size="large" type="primary">
+          <Button block htmlType="submit" loading={loading} size="large" variant="primary">
             {t('betterAuth.signin.nextStep')}
           </Button>
         </Form>
@@ -218,6 +238,9 @@ export const SignInEmailStep = ({
             </>
           }
         />
+      )}
+      {isSocialOnly && sendError && (
+        <InlineErrorText style={{ marginTop: 12 }}>{sendError}</InlineErrorText>
       )}
       {isSocialOnly && (
         <Text align={'center'} fontSize={13} style={{ marginTop: 12 }} type={'secondary'}>

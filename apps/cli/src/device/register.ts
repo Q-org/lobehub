@@ -4,7 +4,9 @@ import type { DeviceIdentity } from '@lobechat/device-identity';
 import { deriveDeviceId, deriveScopedFallbackId } from '@lobechat/device-identity';
 
 import { createLambdaClient } from '../api/client';
+import { cliVersion } from '../pkg';
 import { isTransientNetworkError } from '../utils/error';
+import { resolveDevicePlatform } from './platform';
 
 const WORKSPACE_TOKEN_RETRY_DELAYS_MS = [250, 1000, 2500];
 
@@ -47,11 +49,30 @@ export async function registerDevice(
 ): Promise<void> {
   const trpc = createLambdaClient(auth);
   await trpc.device.register.mutate({
+    architecture: os.arch(),
     deviceId: identity.deviceId,
     hostname: os.hostname(),
     identitySource: identity.identitySource,
-    platform: process.platform,
+    ...buildDeviceInfo(),
   });
+}
+
+/**
+ * Machine-reported identity fields shared by both register calls. Platform goes
+ * through `resolveDevicePlatform` so an Android host (whose kernel reports
+ * `linux`) is not registered as a Linux desktop.
+ */
+function buildDeviceInfo(): { metadata: Record<string, string>; platform: string } {
+  const { metadata, platform } = resolveDevicePlatform();
+  return {
+    metadata: {
+      cliVersion,
+      node: process.versions.node,
+      osRelease: os.release(),
+      ...metadata,
+    },
+    platform,
+  };
 }
 
 type Auth = { serverUrl: string; token: string; tokenType: 'apiKey' | 'jwt' | 'serviceToken' };
@@ -105,10 +126,11 @@ export async function registerWorkspaceDevice(
 ): Promise<void> {
   const trpc = createLambdaClient(auth, workspaceId);
   await trpc.device.registerWorkspaceDevice.mutate({
+    architecture: os.arch(),
     deviceId: identity.deviceId,
     hostname: os.hostname(),
     identitySource: identity.identitySource,
-    platform: process.platform,
+    ...buildDeviceInfo(),
     visibility,
   });
 }

@@ -1,13 +1,13 @@
 'use client';
 
-import { ModelIcon } from '@lobehub/icons';
-import { Block, Flexbox } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { Table } from 'antd';
+import { formatUsd } from '@lobechat/utils';
+import { Block, Flexbox, Table, type TableColumn, Tag, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type AgentUsageModelRow } from '@/types/usage/usageRecord';
+import { ModelIcon } from '@/components/LobeIcons';
+import { AgentModelBreakdownTableSkeleton } from '@/components/Skeleton/AgentStatistics';
+import type { AgentUsageBilling, AgentUsageModelRow } from '@/types/usage/usageRecord';
 import { formatNumber, formatUsageValue } from '@/utils/format';
 
 interface ModelBreakdownProps {
@@ -18,7 +18,7 @@ interface ModelBreakdownProps {
 const ModelBreakdown = memo<ModelBreakdownProps>(({ rows, isLoading }) => {
   const { t } = useTranslation('spend');
 
-  const columns = [
+  const columns: TableColumn<AgentUsageModelRow>[] = [
     {
       dataIndex: 'model',
       key: 'model',
@@ -36,24 +36,36 @@ const ModelBreakdown = memo<ModelBreakdownProps>(({ rows, isLoading }) => {
       title: t('usageStats.breakdown.model'),
     },
     {
-      align: 'right' as const,
+      dataIndex: 'billing',
+      key: 'billing',
+      render: (billing: AgentUsageBilling) => (
+        <Tag size={'small'}>{t(`usageStats.billing.${billing}`)}</Tag>
+      ),
+      title: t('usageStats.breakdown.billing'),
+    },
+    {
+      align: 'right',
       dataIndex: 'requests',
       key: 'requests',
       render: (value: number) => formatNumber(value),
       title: t('usageStats.breakdown.requests'),
     },
     {
-      align: 'right' as const,
+      align: 'right',
       dataIndex: 'totalTokens',
       key: 'totalTokens',
       render: (value: number) => formatUsageValue(value),
       title: t('usageStats.breakdown.totalTokens'),
     },
     {
-      align: 'right' as const,
+      align: 'right',
       dataIndex: 'cost',
       key: 'cost',
-      render: (value: number) => `$${formatNumber(value, 2)}`,
+      render: (value: number, record: AgentUsageModelRow) => {
+        if (record.unpriced && value === 0) return t('usageStats.unpriced');
+
+        return record.billing === 'subscription' ? formatUsd(value) : `$${formatNumber(value, 2)}`;
+      },
       title: t('usageStats.breakdown.cost'),
     },
   ];
@@ -63,14 +75,19 @@ const ModelBreakdown = memo<ModelBreakdownProps>(({ rows, isLoading }) => {
       <Text fontSize={16} weight={500}>
         {t('usageStats.breakdown.title')}
       </Text>
-      <Table<AgentUsageModelRow>
-        columns={columns}
-        dataSource={rows}
-        loading={isLoading}
-        pagination={false}
-        rowKey={'id'}
-        size={'middle'}
-      />
+      {/* Match the route skeleton while the initial model rows load. */}
+      {isLoading && rows.length === 0 ? (
+        <AgentModelBreakdownTableSkeleton />
+      ) : (
+        <Table<AgentUsageModelRow>
+          columns={columns}
+          dataSource={rows}
+          loading={isLoading}
+          pagination={false}
+          rowKey={'id'}
+          size={'middle'}
+        />
+      )}
     </Block>
   );
 });

@@ -6,13 +6,23 @@ const useCmdEnterToSend = (s: UserStore): boolean => s.preference.useCmdEnterToS
 const defaultOpenInApp = (s: UserStore): string | undefined => s.preference.defaultOpenInApp;
 const topicGroupMode = (s: UserStore) =>
   s.preference.topicGroupMode || DEFAULT_PREFERENCE.topicGroupMode!;
+const projectTopicGroupMode = (s: UserStore) =>
+  s.preference.projectTopicGroupMode || DEFAULT_PREFERENCE.projectTopicGroupMode!;
 const topicSortBy = (s: UserStore) => s.preference.topicSortBy || DEFAULT_PREFERENCE.topicSortBy!;
 const topicIncludeCompleted = (s: UserStore): boolean =>
   s.preference.topicIncludeCompleted ?? false;
+const topicShowRunningTime = (s: UserStore): boolean =>
+  s.preference.topicShowRunningTime ?? DEFAULT_PREFERENCE.topicShowRunningTime!;
 
 const hideSyncAlert = (s: UserStore) => s.preference.hideSyncAlert;
 
 const hideSettingsMoveGuide = (s: UserStore) => s.preference.guide?.moveSettingsToAvatar;
+
+/** Whether the "Pages and Resources are now Docs" notice was acknowledged. */
+const docsMergedNoticeSeen = (s: UserStore) => !!s.preference.guide?.docsMerged;
+
+const NO_SEEN_WHATS_NEW: string[] = [];
+const seenWhatsNew = (s: UserStore): string[] => s.preference.guide?.whatsNew ?? NO_SEEN_WHATS_NEW;
 
 const showUploadFileInKnowledgeBaseTip = (s: UserStore) =>
   s.preference.guide?.uploadFileInKnowledgeBase;
@@ -28,15 +38,19 @@ const terminalFontFamily = (s: UserStore): string | undefined =>
 
 export const preferenceSelectors = {
   defaultOpenInApp,
+  docsMergedNoticeSeen,
   fontFamily,
   hideSettingsMoveGuide,
   hideSyncAlert,
   isPreferenceInit,
+  projectTopicGroupMode,
+  seenWhatsNew,
   shouldTriggerFileInKnowledgeBaseTip,
   showUploadFileInKnowledgeBaseTip,
   terminalFontFamily,
   topicGroupMode,
   topicIncludeCompleted,
+  topicShowRunningTime,
   topicSortBy,
   useCmdEnterToSend,
 };

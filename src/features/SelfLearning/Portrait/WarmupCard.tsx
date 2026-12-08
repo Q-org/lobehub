@@ -1,8 +1,15 @@
 'use client';
 
-import { Block, Flexbox, Icon } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, keyframes } from 'antd-style';
+import {
+  Block,
+  Button,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
+  keyframes,
+  Text,
+} from '@lobehub/ui';
 import { DnaIcon, HistoryIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -89,7 +96,7 @@ const WarmupCard = memo<WarmupCardProps>(({ candidateCount, domainTitles, warmup
             <Button
               icon={HistoryIcon}
               loading={warmup.starting}
-              type={'primary'}
+              variant={'primary'}
               onClick={() => void warmup.start()}
             >
               {t('warmup.start', { count: candidateCount })}

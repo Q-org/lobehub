@@ -1,5 +1,4 @@
-import { Flexbox } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, Text } from '@lobehub/ui';
 import { RefreshCw } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -88,7 +87,7 @@ const Recommendations = memo<RecommendationsProps>(({ variant = 'default' }) => 
       icon={<RefreshCw className={isRefreshing ? styles.refreshSpin : undefined} size={12} />}
       size={'small'}
       title={tCommon('taskTemplate.action.refresh.button')}
-      type={'text'}
+      variant={'ghost'}
       onClick={handleRefresh}
     />
   );
@@ -142,7 +141,7 @@ const Recommendations = memo<RecommendationsProps>(({ variant = 'default' }) => 
           <Button
             icon={<RefreshCw size={12} />}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={taskTemplatesState.onRefresh}
           >
             {tCommon('taskTemplate.action.refresh.button')}

@@ -1,10 +1,8 @@
 'use client';
 
 import type { AgentModelSelectionPolicy, AgentTopicSharePolicy } from '@lobechat/types';
-import type { FormGroupItemType } from '@lobehub/ui';
-import { Empty, Form, Icon } from '@lobehub/ui';
-import { Alert } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { Alert, createStaticStyles, Empty, Icon } from '@lobehub/ui';
+import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { Bot, InfoIcon, LockIcon, MonitorSmartphone, Share2, UsersIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +14,7 @@ import { getSelectionPolicyLabelKeys } from '@/features/ResourcePermission/selec
 import { useAccessLevelOptions } from '@/features/ResourcePermission/useAccessLevelOptions';
 
 import { useAgentPermission } from './useAgentPermission';
+import { useSharingGroup } from './useSharingGroup';
 
 const styles = createStaticStyles(({ css }) => ({
   // FormTitle centres the avatar against title+description; a one-line icon
@@ -54,6 +53,8 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
     setTopicSharePolicy,
     topicSharePolicy,
   } = useAgentPermission(agentId);
+  const form = useForm();
+  const sharingGroup = useSharingGroup(agentId);
 
   const labelKeys = getSelectionPolicyLabelKeys(isPrivate);
 
@@ -144,7 +145,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
     );
   }
 
-  const memberGroup: FormGroupItemType | undefined = !accessError
+  const memberGroup: FormGroupItem | undefined = !accessError
     ? {
         children: [
           {
@@ -201,7 +202,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
       }
     : undefined;
 
-  const configGroup: FormGroupItemType = {
+  const configGroup: FormGroupItem = {
     children: [
       {
         avatar: (
@@ -265,9 +266,14 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
       ) : null}
       <Form
         collapsible={false}
-        items={[...(memberGroup ? [memberGroup] : []), configGroup]}
+        form={form}
         itemsType={'group'}
         variant={'filled'}
+        items={[
+          ...(sharingGroup ? [sharingGroup] : []),
+          ...(memberGroup ? [memberGroup] : []),
+          configGroup,
+        ]}
         {...FORM_STYLE}
       />
     </>

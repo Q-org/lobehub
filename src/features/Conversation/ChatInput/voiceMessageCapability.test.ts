@@ -51,6 +51,8 @@ const MultimodalServerConfigWrapper = ({ children }: PropsWithChildren) =>
       }),
   });
 
+const VOICE_MESSAGE_ENABLED = { general: { enableVoiceMessage: true } };
+
 afterEach(() => {
   useAgentStore.setState(initialAgentState, true);
   useAiInfraStore.setState(initialAiInfraState, true);
@@ -60,6 +62,30 @@ afterEach(() => {
 });
 
 describe('canSendVoiceMessage', () => {
+  it('stays disabled by default until enableVoiceMessage is turned on', () => {
+    const agentId = 'default-off-voice-agent';
+    const audioModel = {
+      abilities: { audio: true },
+      enabled: true,
+      id: 'gemini-audio',
+      providerId: ModelProvider.Google,
+      type: 'chat',
+    } as const;
+    useAgentStore.setState({
+      agentMap: {
+        [agentId]: { chatConfig: {}, model: audioModel.id, provider: ModelProvider.Google },
+      },
+    } as any);
+    useAiInfraStore.setState({ enabledAiModels: [audioModel] });
+    useUserStore.setState({ workspaceUserPreference: {} });
+
+    expect(canSendVoiceMessage({ agentId })).toBe(false);
+
+    useUserStore.setState({ settings: VOICE_MESSAGE_ENABLED } as any);
+
+    expect(canSendVoiceMessage({ agentId })).toBe(true);
+  });
+
   it('rechecks the transaction topic capability without depending on the mounted chat input', () => {
     const agentId = 'voice-agent';
     const topicId = 'voice-topic';
@@ -83,7 +109,7 @@ describe('canSendVoiceMessage', () => {
       },
     } as any);
     useAiInfraStore.setState({ enabledAiModels: [audioModel, textModel] });
-    useUserStore.setState({ workspaceUserPreference: {} });
+    useUserStore.setState({ settings: VOICE_MESSAGE_ENABLED, workspaceUserPreference: {} } as any);
     useChatStore.setState({
       activeAgentId: 'another-agent',
       activeTopicId: 'another-topic',
@@ -138,6 +164,7 @@ describe('canSendVoiceMessage', () => {
     } as any);
     useAiInfraStore.setState({ enabledAiModels: [primaryModel, fallbackModel] });
     useUserStore.setState({
+      settings: VOICE_MESSAGE_ENABLED,
       user: { id: 'user-member' },
       workspaceUserPreference: { agentModeOverrides: { [agentId]: true } },
     } as any);
@@ -158,6 +185,96 @@ describe('canSendVoiceMessage', () => {
     });
 
     expect(canSendVoiceMessage({ agentId })).toBe(true);
+  });
+});
+
+describe('heterogeneous agents', () => {
+  const agentId = 'hetero-voice-agent';
+  const textModel = {
+    abilities: {},
+    enabled: true,
+    id: 'text-only',
+    providerId: ModelProvider.Google,
+    type: 'chat',
+  } as const;
+
+  const setAgent = (heterogeneous: boolean) =>
+    useAgentStore.setState({
+      agentMap: {
+        [agentId]: {
+          ...(heterogeneous
+            ? { agencyConfig: { heterogeneousProvider: { type: 'claude-code' } } }
+            : {}),
+          chatConfig: {},
+          model: textModel.id,
+          provider: ModelProvider.Google,
+        },
+      },
+    } as any);
+
+  const setAsr = (asr: { model: string; provider: string }) =>
+    useUserStore.setState({
+      settings: { ...VOICE_MESSAGE_ENABLED, systemAgent: { asr } },
+      workspaceUserPreference: {},
+    } as any);
+
+  const openaiProvider = { id: 'openai', name: 'OpenAI', source: 'builtin' } as const;
+  const setEnabledProviders = (providers: (typeof openaiProvider)[]) =>
+    useAiInfraStore.setState({
+      enabledAiModels: [textModel],
+      enabledAiProviders: providers,
+    } as any);
+  const clearUserAsr = () =>
+    useUserStore.setState({ settings: VOICE_MESSAGE_ENABLED, workspaceUserPreference: {} } as any);
+
+  it('allows voice messages without an audio-capable model once the STT provider is enabled', () => {
+    setEnabledProviders([openaiProvider]);
+
+    setAgent(false);
+    setAsr({ model: 'whisper-1', provider: 'openai' });
+    expect(canSendVoiceMessage({ agentId })).toBe(false);
+
+    setAgent(true);
+    expect(canSendVoiceMessage({ agentId })).toBe(true);
+  });
+
+  it('uses the default STT model only when its provider is enabled', () => {
+    setAgent(true);
+    clearUserAsr();
+
+    setEnabledProviders([]);
+    expect(canSendVoiceMessage({ agentId })).toBe(false);
+
+    setEnabledProviders([openaiProvider]);
+    expect(canSendVoiceMessage({ agentId })).toBe(true);
+  });
+
+  it('stays unavailable after the STT model is cleared', () => {
+    setEnabledProviders([openaiProvider]);
+    setAgent(true);
+    setAsr({ model: '', provider: '' });
+
+    expect(canSendVoiceMessage({ agentId })).toBe(false);
+  });
+
+  it('shows the recorder for a heterogeneous agent only once the STT provider is enabled', () => {
+    act(() => {
+      setEnabledProviders([]);
+      setAgent(true);
+      setAsr({ model: 'whisper-1', provider: 'openai' });
+    });
+
+    const { result } = renderHook(() => useCanSendVoiceMessage({ agentId }), {
+      wrapper: ServerConfigWrapper,
+    });
+
+    expect(result.current).toBe(false);
+
+    act(() => {
+      setEnabledProviders([openaiProvider]);
+    });
+
+    expect(result.current).toBe(true);
   });
 });
 
@@ -189,7 +306,10 @@ describe('useCanSendVoiceMessage', () => {
         },
       } as any);
       useAiInfraStore.setState({ enabledAiModels: [primaryModel, fallbackModel] });
-      useUserStore.setState({ workspaceUserPreference: {} });
+      useUserStore.setState({
+        settings: VOICE_MESSAGE_ENABLED,
+        workspaceUserPreference: {},
+      } as any);
     });
 
     const { result } = renderHook(() => useCanSendVoiceMessage({ agentId }), {
@@ -244,6 +364,7 @@ describe('useCanSendVoiceMessage', () => {
       } as any);
       useAiInfraStore.setState({ enabledAiModels: [primaryModel, fallbackModel] });
       useUserStore.setState({
+        settings: VOICE_MESSAGE_ENABLED,
         user: { id: 'user-member' },
         workspaceUserPreference: { agentModeOverrides: { [agentId]: false } },
       } as any);
@@ -291,12 +412,27 @@ describe('useCanSendVoiceMessage', () => {
         },
       } as any);
       useAiInfraStore.setState({ enabledAiModels: [audioModel, textModel] });
-      useUserStore.setState({ workspaceUserPreference: {} });
+      useUserStore.setState({
+        settings: VOICE_MESSAGE_ENABLED,
+        workspaceUserPreference: {},
+      } as any);
     });
 
     const context = { agentId };
     const { result } = renderHook(() => useCanSendVoiceMessage(context), {
       wrapper: ServerConfigWrapper,
+    });
+
+    expect(result.current).toBe(true);
+
+    act(() => {
+      useUserStore.setState({ settings: { general: { enableVoiceMessage: false } } } as any);
+    });
+
+    expect(result.current).toBe(false);
+
+    act(() => {
+      useUserStore.setState({ settings: VOICE_MESSAGE_ENABLED } as any);
     });
 
     expect(result.current).toBe(true);

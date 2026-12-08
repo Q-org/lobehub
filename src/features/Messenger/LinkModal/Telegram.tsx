@@ -1,9 +1,6 @@
 'use client';
 
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { QRCode } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import { Button, createStaticStyles, Flexbox, Icon, QRCode, Text } from '@lobehub/ui';
 import { LinkIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -80,7 +77,7 @@ const TelegramLinkBody = memo<TelegramLinkBodyProps>(({ botUsername, disabled, n
         href={disabled ? undefined : deepLink}
         size="large"
         target="_blank"
-        type="primary"
+        variant="primary"
       >
         {t('messenger.linkModal.openCta', { platform: name })}
       </Button>

@@ -1,40 +1,42 @@
-import {
-  HETEROGENEOUS_TYPE_LABELS,
-  isRemoteHeterogeneousType,
-} from '@lobechat/heterogeneous-agents';
+import { HETEROGENEOUS_TYPE_LABELS, isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import type { ModelPerformance, ModelUsage } from '@lobechat/types';
-import { unwrapServerDefaultHeterogeneousModel } from '@lobechat/types';
-import { ModelIcon } from '@lobehub/icons';
+import {
+  isServerDefaultHeterogeneousReportedModel,
+  unwrapServerDefaultHeterogeneousModel,
+} from '@lobechat/types';
+import { formatUsd } from '@lobechat/utils';
 import { Center, Flexbox, Icon, Tooltip } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
-import { CircleDollarSignIcon } from 'lucide-react';
+import { CoinsIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ModelIcon } from '@/components/LobeIcons';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
-import { isDev } from '@/utils/env';
 import { formatNumber } from '@/utils/format';
 
 import { contextSelectors, useConversationStore } from '../../../../store';
 import TokenDetail from './UsageDetail';
+import { canShowUsageCost } from './UsageDetail/cost';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  container: css`
-    font-size: 12px;
-    color: ${cssVar.colorTextQuaternary};
-  `,
-}));
+export const styles = stylex.create({
+  container: {
+    fontSize: '12px',
+    color: cssVar.colorTextQuaternary,
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+});
 
 // Cheap messages don't need a cost callout — only surface it once it's
 // expensive enough to matter.
 const MIN_DISPLAY_COST = 0.2;
-
-const formatCost = (cost: number) => cost.toFixed(2);
 
 interface UsageProps {
   model: string;
@@ -45,7 +47,6 @@ interface UsageProps {
 
 const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
   const { t } = useTranslation('chat');
-  const onboardingAgentId = useAgentStore(builtinAgentSelectors.webOnboardingAgentId);
   const conversationAgentId = useConversationStore(contextSelectors.agentId);
   const serverDefaultConfiguredModel = useAgentStore((s) => {
     if (!conversationAgentId) return undefined;
@@ -61,7 +62,7 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
   const modelCard = useAiInfraStore((s) => {
     const exact = aiModelSelectors.getModelCard(displayModel, provider)(s);
     if (exact || !serverDefaultConfiguredModel) return exact;
-    // Server-default messages keep provider as the CLI type (`claude-code` /
+    // Older server-default messages kept provider as the CLI type (`claude-code` /
     // `codex`), so the catalog card lives under the relay provider id.
     return (
       s.enabledAiModels?.find((item) => item.id === displayModel) ||
@@ -69,8 +70,10 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
     );
   });
   const displayProvider = modelCard?.providerId ?? provider;
-
-  if (!isDev && onboardingAgentId && conversationAgentId === onboardingAgentId) return null;
+  const hideCost = !canShowUsageCost({
+    provider: displayProvider,
+    serverDefault: isServerDefaultHeterogeneousReportedModel(model),
+  });
 
   // Only remote platform agents (openclaw, hermes) replace the model name with
   // the brand label — they don't expose a real model id. Local CLI agents
@@ -79,15 +82,13 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
   // (or the legacy `lobehub-default` alias); unwrap to the catalog id so this
   // footer matches what the user selected.
   const heteroName =
-    provider && isRemoteHeterogeneousType(provider)
-      ? HETEROGENEOUS_TYPE_LABELS[provider]
-      : undefined;
+    provider && isExternalAgentType(provider) ? HETEROGENEOUS_TYPE_LABELS[provider] : undefined;
 
   return (
     <Flexbox
       horizontal
       align={'center'}
-      className={styles.container}
+      className={stylex.props(styles.container).className}
       gap={12}
       justify={'space-between'}
     >
@@ -134,17 +135,29 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
       <Center horizontal gap={8}>
         {!!usage?.totalTokens && (
           <TokenDetail
+            hideCost={hideCost}
             model={displayModel}
             performance={performance}
             provider={displayProvider}
             usage={usage}
           />
         )}
-        {!isShowCredit && !!usage?.cost && usage.cost >= MIN_DISPLAY_COST && (
-          <Center horizontal gap={2}>
-            <Icon icon={CircleDollarSignIcon} />
-            {formatCost(usage.cost)}
-          </Center>
+        {/* CLI subscription credits (e.g. Qoder) — the CLI reports these instead
+            of token counts, so without them the footer would show no usage at
+            all. Not LobeHub 积分 and not USD, hence the separate label. */}
+        {!!usage?.credits && (
+          <Tooltip title={t('messages.tokenDetails.cliCredits.tooltip')}>
+            <Center horizontal gap={2}>
+              <Icon icon={CoinsIcon} />
+              {t('messages.tokenDetails.cliCredits.title', {
+                value: formatNumber(usage.credits, 2),
+              })}
+            </Center>
+          </Tooltip>
+        )}
+        {/* The `$` already says what the number is, so no coin icon beside it */}
+        {!isShowCredit && !hideCost && !!usage?.cost && usage.cost >= MIN_DISPLAY_COST && (
+          <span>{formatUsd(usage.cost)}</span>
         )}
       </Center>
     </Flexbox>

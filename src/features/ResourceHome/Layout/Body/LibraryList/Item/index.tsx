@@ -1,8 +1,6 @@
-import { Icon } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
-import { Loader2Icon } from 'lucide-react';
-import { type CSSProperties } from 'react';
+import { cssVar, Spin } from '@lobehub/ui';
 import React, { memo, useCallback, useMemo } from 'react';
+import { type CSSProperties } from 'react';
 
 import LibraryStatusIcon from '@/components/LibIcon/StatusIcon';
 import NavItem from '@/features/NavPanel/components/NavItem';
@@ -17,6 +15,7 @@ import { useDropdownMenu } from './useDropdownMenu';
 
 interface KnowledgeBaseItemProps {
   active?: boolean;
+  avatar?: string | null;
   className?: string;
   description?: string | null;
   id: string;
@@ -30,6 +29,7 @@ interface KnowledgeBaseItemProps {
 
 const KnowledgeBaseItem = memo<KnowledgeBaseItemProps>(
   ({
+    avatar,
     id,
     name,
     description,
@@ -87,7 +87,7 @@ const KnowledgeBaseItem = memo<KnowledgeBaseItemProps>(
     // active-library header and its switcher.
     const icon = useMemo(() => {
       if (isLoading) {
-        return <Icon spin color={cssVar.colorTextDescription} icon={Loader2Icon} size={18} />;
+        return <Spin size="small" style={{ color: cssVar.colorTextDescription }} />;
       }
 
       return (
@@ -100,6 +100,7 @@ const KnowledgeBaseItem = memo<KnowledgeBaseItemProps>(
     }, [isLoading, visibility, isMemberRestricted]);
 
     const dropdownMenu = useDropdownMenu({
+      avatar,
       description,
       id,
       name,
