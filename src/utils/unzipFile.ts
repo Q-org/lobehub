@@ -7,7 +7,13 @@ const MAX_EXTRACTED_FILE_SIZE = 100 * 1024 * 1024;
 const MAX_EXTRACTED_TOTAL_SIZE = 200 * 1024 * 1024;
 
 const validateEntryPath = (name: string): { normalizedName: string; segments: string[] } => {
-  if (!name || name.includes('\0') || /[\u0001-\u001f\u007f]/.test(name)) {
+  if (
+    !name ||
+    name.split('').some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 0x20 || code === 0x7f;
+    })
+  ) {
     throw new Error('Invalid ZIP archive: unsafe entry filename');
   }
 
@@ -15,7 +21,7 @@ const validateEntryPath = (name: string): { normalizedName: string; segments: st
   const segments = normalizedName.split('/');
   if (
     normalizedName.startsWith('/') ||
-    /^[a-zA-Z]:/.test(normalizedName) ||
+    /^[a-z]:/i.test(normalizedName) ||
     segments.includes('..')
   ) {
     throw new Error('ZIP archive contains an unsafe path');
