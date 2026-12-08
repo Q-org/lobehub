@@ -6,6 +6,24 @@ const MAX_ZIP_ENTRIES = 1_000;
 const MAX_EXTRACTED_FILE_SIZE = 100 * 1024 * 1024;
 const MAX_EXTRACTED_TOTAL_SIZE = 200 * 1024 * 1024;
 
+const validateEntryPath = (name: string): { normalizedName: string; segments: string[] } => {
+  if (!name || name.includes('\\0') || /[\\u0001-\\u001f\\u007f]/.test(name)) {
+    throw new Error('Invalid ZIP archive: unsafe entry filename');
+  }
+
+  const normalizedName = name.replace(/\\\\/g, '/');
+  const segments = normalizedName.split('/');
+  if (
+    normalizedName.startsWith('/') ||
+    /^[a-zA-Z]:/.test(normalizedName) ||
+    segments.includes('..')
+  ) {
+    throw new Error('ZIP archive contains an unsafe path');
+  }
+
+  return { normalizedName, segments };
+};
+
 /**
  * Validate central-directory metadata before asking fflate to inflate any
  * entry. This function intentionally rejects ZIP64 and multi-disk archives:
@@ -231,10 +249,11 @@ export const unzipFile = async (zipFile: File): Promise<File[]> => {
           if (!fileName || fileName === '.' || fileName === '..') {
             throw new Error('ZIP archive contains an invalid filename');
           }
-          if (outputNames.has(fileName)) {
+          const outputNameKey = fileName.toLocaleLowerCase('en-US');
+          if (outputNames.has(outputNameKey)) {
             throw new Error(`ZIP archive contains duplicate output filename: ${fileName}`);
           }
-          outputNames.add(fileName);
+          outputNames.add(outputNameKey);
 
           const blob = new Blob([new Uint8Array(data)], { type: getFileType(fileName) });
           extractedFiles.push(new File([blob], fileName, { type: getFileType(fileName) }));
