@@ -31,7 +31,7 @@ All files below were read from `Q-org/lobehub@canary` at baseline commit `b5ec23
 |---|---|---|
 | `apps/server/src/routers/lambda/aiAgent/hetero.ts` | `fe3ff0a275db748e05f98e4ad5a3ecfad50161e0` | Exposes authenticated `heteroIngest` and terminal `heteroFinish` procedures. |
 | `apps/server/src/services/heterogeneousAgent/index.ts` | `6c6584997072f2f5377796fe6e6960f75715d30f` | Coordinates ingest persistence, trace capture, terminal settlement, and completion lifecycle. |
-| `apps/server/src/services/heterogeneousAgent/HeterogeneousPersistenceHandler/index.ts` | `<VERIFY_BLOB_SHA>` | Reducer-backed persistence of message/thread state; idempotent event handling. |
+| `apps/server/src/services/heterogeneousAgent/HeterogeneousPersistenceHandler/index.ts` | `b3d0323d415c76f4840d0635d5aba7c6cb35eca5` | Reducer-backed persistence of message/thread state; idempotent event handling. |
 | `apps/server/src/services/agentRuntime/CompletionLifecycle/persistence.ts` | `b1aa6214ec1e905178ab48b32f896314abba2df5` | Terminal operation persistence is explicitly best-effort. |
 | `apps/server/src/services/agentRuntime/CompletionLifecycle/index.ts` | `e250a03e02648ab50961569412fcab97d352cf71` | Shared completion lifecycle and terminal side effects. |
 | `apps/server/src/modules/AgentRuntime/StreamEventManager.ts` | `e6a03d249b4ff8374a7be09c3b881fec0d8a67fb` | Redis stream event retention is two hours. |
