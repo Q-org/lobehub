@@ -83,6 +83,8 @@
 - 在 LobeHub 侧审计 Adapter 落点、现有 Message/Inbox/Notification/Runtime API 和事务一致性。
 - 输出协议版本矩阵、事件/API 契约、失败恢复时序和数据对账规则；在专项文档 `02-message-delivery-ack.md` 与 `06-api-event-contracts.md` 固化。
 
+当前 LobeHub canary 的消息/收件箱审计见 [02-message-delivery-ack.md §8](./02-message-delivery-ack.md)。特别注意：`agent_inbox_messages`、Hosted External Agent Inbox、conversation `messages`、Agent Signal 和 `agent_operations` 是不同领域实体；它们均不能在未经协议映射和接收方确认的情况下被当作 wei-agent canonical ACK。
+
 ## 3. LobeHub 现有能力的复用原则
 
 以下是审查方向和当前工作基线，不等同于完整功能验收：
