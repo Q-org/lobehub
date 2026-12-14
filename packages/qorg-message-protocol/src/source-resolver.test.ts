@@ -75,6 +75,14 @@ describe('resolveQOrgSource', () => {
     expect(fetcher).toHaveBeenCalledWith(expect.stringContaining(`?ref=${sha}`), expect.anything());
   });
 
+  it('rejects a missing source path with a typed error', async () => {
+    const fetcher = vi.fn();
+    await expect(
+      resolveQOrgSource(makeLocator({ path: undefined as unknown as string }), { fetcher }),
+    ).rejects.toBeInstanceOf(QOrgSourceResolutionError);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['path traversal', '../secret.md'],
     ['encoded traversal', '%2e%2e/secret.md'],
