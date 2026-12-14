@@ -82,3 +82,78 @@
 - `projects/lobehub-agent-message-protocol/README.md` — blob `dc026f070ffe786823bd6df4737a3b158c2c8068`
 - `skills/wei-agent-control/SKILL.md` — blob `61af5e8182160a46a04ff39fc06fe08bd5b96b2a`
 
+
+
+## 8. LobeHub canary 当前实现审计（只读）
+
+> 审计基线：`Q-org/lobehub@canary`，commit `b5ec23e2780302f8fbea311ddfa052ccc29c41bb`。本节是源码审计，不代表运行环境已部署或端到端行为已实测。
+
+### 8.1 已确认的领域边界
+
+**LobeHub 至少存在两种不同的 Inbox，不能混为一谈：**
+
+1. `agent_inbox_messages` / `agent_mails`：外部到达 Agent 的邮件/账户消息收件箱。Schema 注释明确说明它与对话 `messages` 分离；inbox item 指向 source record，保存 readAt、topic、wake claim 等收件箱状态。
+2. Hosted External Agent Inbox：将运行任务排入 `agent_operations` 的 metadata，外部 Agent 使用专属 inbox key 读取 run、typing、reply 或 decline。它不是通用消息 ACK 系统。
+
+此外：
+- `messages` 是会话/对话消息，由 Agent Runtime 的 `ServerMessageTransport` 通过 `MessageModel` 持久化。
+- Agent Signal 是事件触发/唤醒与编排系统，不是 canonical Agent-to-Agent message ledger。
+- `agent_operations` 是运行时操作记录和 Lease，不是 wei-agent 的 Task 授权账本。
+
+### 8.2 核心源码证据
+
+| 领域 | 文件/符号 | 已确认行为 |
+|---|---|---|
+| Hosted Inbox API | `packages/openapi/src/routes/agent-inbox.route.ts`；`AgentInboxController` | `GET /runs`、`POST /runs/:id/reply`、`typing`、`decline`；专用 Agent Inbox Key |
+| Hosted Inbox Service | `apps/server/src/services/agentInbox/index.ts` | 从 running `agent_operations` 读取带 inbox metadata 的 run；list 将 pending 标为 taken；typing 刷新 updatedAt；reply 通过该 operation scope 下的 `agent:notify` 完成 run |
+| Hosted Inbox Auth | `packages/openapi/src/controllers/agent-inbox.controller.ts` | 只接受绑定 Agent ID 的 API key；service 再校验 Agent 所属 user/workspace 和 hosted-agent 配置 |
+| Inbox Source Extension | `packages/business-server/src/agentInboxSources.ts` | 开源默认 sources 是空数组；部署可注入额外来源 |
+| Inbox Wake Hook | `packages/business-server/src/agentInboxQueued.ts` | 开源默认 hook 是 no-op；部署可注入 MCP Events 等唤醒动作；hook 失败/未唤醒时 run 仍留在 inbox 等待读取 |
+| Mail Inbox Schema | `packages/database/src/schemas/agentInboxMessage.ts` | 独立于 conversation messages；唯一约束 `(source_type, source_id)`；含 readAt、topicId、wakeClaimedAt、waitConsumedBy |
+| Mail Schema | `packages/database/src/schemas/agentMail.ts` | `(account_id, provider_message_id)` 唯一；存方向、provider ID、RFC threading、正文、附件描述和时间；附件 bytes 留在 provider |
+| Mail Idempotency | `AgentInboxModel.deliver`；`AgentMailModel.record` | 冲突时读取既有记录；provider 重试不会重复创建相同来源记录 |
+| Wake Claim | `AgentInboxModel.claimWake` | 数据库原子更新 unread/unclaimed 条目；claim lease 10 分钟，允许过期后接管 |
+| Inbound Mail | `apps/server/src/services/agentIdentity/inbox.ts` | 先记录 mail，再创建 inbox item；两步均具幂等保护；此 service 本身不验证签名、不负责唤醒 |
+| Provider Webhook | `apps/server/src/services/agentIdentity/providers/agentMail.ts` | Provider 层验证签名并通过 event ID dedupe store 防重放；部署可注入共享 Redis store，默认进程内 store |
+| Agent Signal | `apps/server/src/routers/lambda/agentSignal.ts`；`packages/openapi/src/services/agent-signal.service.ts` | REST/tRPC 事件入口有 RBAC、Agent 授权和 rate limit，统一 enqueue；可列出 receipts |
+| Signal Enqueue/Orchestration | `apps/server/src/services/agentSignal/enqueue.ts`；`orchestrator.ts` | 事件去重后触发 workflow/runtime policy，持久化 observability 和 receipts；不是 Agent ACK |
+| Runtime Message Persistence | `apps/server/src/modules/AgentRuntime/adapters/ServerMessageTransport.ts` | 通过 MessageModel 持久化；assistant message 支持 idempotencyKey，唯一冲突时查回既有 message |
+| Runtime Lease | `apps/server/src/services/agentRuntime/operationLease.ts` | 普通 operation stale window 5 分钟；heterogeneous operation silence window 60 分钟 |
+
+### 8.3 关键状态语义（不可错误映射）
+
+- Hosted Inbox 的 `taken` 表示 Agent 已读取 run，并刷新 operation 的 liveness；不等于 wei-agent canonical ACK。
+- Hosted Inbox 的 `typing` 是工作中 Lease 信号；不是 ACK，也不是任务完成。
+- Hosted Inbox 的 `reply` 会通过 operation-scoped `agent:notify` 写回运行上下文并结束该 run；这是 run response/settlement，不是 wei-agent canonical ACK。
+- Mail Inbox 的 `readAt` 表示收件箱阅读状态；不等于对 canonical Message 的 ACK。
+- Mail Inbox 的 `wakeClaimedAt` 是唤醒竞争的原子 claim；不表示 Agent 已经收到或接受任务。
+- Agent Signal accepted / workflowRunId / receipt 代表事件入队或执行编排记录；不等于 Agent 已确认外部任务。
+- Runtime Operation done/error/interrupted 是运行时状态；不等于 wei-agent Task acceptance。
+
+### 8.4 可靠性和安全性已确认部分
+
+- DB 唯一约束与 `ON CONFLICT DO NOTHING` 提供 mail/inbox source record 幂等。
+- Wake claim 使用原子 SQL 更新和 10 分钟 lease，避免并发 webhook worker 重复唤醒。
+- Provider webhook 使用签名验证和 event ID replay dedupe；生产部署应确认注入共享 Redis dedupe store，默认 in-memory store 不可跨进程共享。
+- Hosted inbox key 限定 Agent 身份、user/workspace 和 hosted-agent 配置；每次调用重新验证 Agent 归属。
+- Inbox/mail 读取同时校验 workspace 范围和 Agent 可见性；内容被视为不可信输入。
+- Runtime assistant message 的 at-least-once 重试路径使用 idempotencyKey 复用已持久化 placeholder。
+
+### 8.5 当前缺口与未确认项
+
+1. **未发现通用 canonical Agent-to-Agent Message Delivery + ACK ledger**：当前 inbox/mail/operation/signal 各有用途，但不能替代 wei-agent canonical Message/ACK 协议。此结论限于本次审计到的模块，不能据此断言仓库其他模块绝无类似能力。
+2. 本次未完成所有 Router/Service/Model/Schema 的全仓追踪，尤其是完整 inbound webhook dispatch、QStash/Workflow 重试策略、所有 provider dedupe store 部署注入路径。
+3. 未验证生产环境是否为 Agent Inbox queued hook 注入实际唤醒器；开源默认实现明确 no-op。
+4. 未验证 Agent Signal workflow 的队列底层、重试上限、死信处理和跨区域恢复。
+5. 未审计全仓 Audit Log 对上述每种状态变更的覆盖。
+6. 本次只读源码审计，没有运行测试或执行真实 webhook/Agent Inbox 端到端请求。
+
+### 8.6 对 Q-org 方案的建议
+
+- 不新建第二套对话消息系统；复用 LobeHub `messages` 和 Runtime transport 作为产品内会话能力。
+- 不把 Mail Inbox、Hosted Inbox、Signal、Operation 误命名为 canonical ACK。
+- 增加一个明确的 wei-agent protocol adapter / integration layer：映射 canonical Task/Message/ACK IDs、sender/recipient、protocol version、GitHub path/commit/blob 引用。
+- Adapter 的 ingest、projection 和 reconciliation 必须幂等；保留 canonical source reference；LobeHub 本地 read/operation 状态与 wei-agent ACK 分开存储。
+- 在当前治理阶段，Adapter 只同步和展示权威记录，不得自行创建/修改 Task 授权或代替接收 Agent 发布 ACK。
+- 若未来迁移 Task/治理权威，另立 ADR 并执行显式数据迁移和单一写入权切换。
+
