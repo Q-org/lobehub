@@ -58,8 +58,11 @@ const validateSegments = (segments: string[], label: string) => {
 };
 
 function validateLocator(locator: QOrgSourceLocator) {
-  if (!REPOSITORY.test(locator.repository)) {
+  if (typeof locator.repository !== 'string' || !REPOSITORY.test(locator.repository)) {
     throw new QOrgSourceResolutionError('Source repository must be owner/repository');
+  }
+  if (typeof locator.path !== 'string' || !locator.path) {
+    throw new QOrgSourceResolutionError('Source path must be a non-empty repository-relative path');
   }
   if (!FULL_SHA.test(locator.commit_sha) || !FULL_SHA.test(locator.blob_sha)) {
     throw new QOrgSourceResolutionError('Source commit_sha and blob_sha must be full 40-character Git SHAs');
@@ -75,7 +78,7 @@ function validateLocator(locator: QOrgSourceLocator) {
 
   // Require the canonical host literally, so credentials, explicit ports,
   // look-alike hosts, trailing dots, and alternate schemes are rejected.
-  if (!/^https:\/\/github\.com\//.test(locator.canonical_url)) {
+  if (typeof locator.canonical_url !== 'string' || !/^https:\/\/github\.com\//.test(locator.canonical_url)) {
     throw new QOrgSourceResolutionError('Source canonical_url must use the exact https://github.com host');
   }
 
