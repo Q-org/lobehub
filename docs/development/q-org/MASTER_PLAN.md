@@ -24,7 +24,7 @@
 |---|---|
 | `Q-org/lobehub` | LobeHub 产品源码；Native Agent Control Plane 的产品 UI、领域模型、服务/API、运行时集成和测试 |
 | `Q-org/wei` | 开发阶段控制面配置、Agent 协作协议、开发任务/治理记录、历史消息与评审证据、迁移来源（以其自身权威文档为准） |
-| `Q-org/wei-agent` | 保留为 Agent 间通信与协作通道；通过版本化协议/API/事件和 Adapter 与 LobeHub 对接，不作为 LobeHub 正式 Task/ACK 等事务状态的第二权威来源 |
+| `Q-org/wei-agent` | 当前 Agent Group 治理/任务授权控制面、Agent 角色与协议治理仓库、报告/审计记录及 GitHub 异步消息交付通道；默认分支是当前 Task 授权和状态权威 |
 | LobeHub 运行数据库 | 运行时事务数据的正式来源 |
 | Blob/Object Storage | 正式文件和附件内容的存储来源 |
 | 工作区 `.agent` | Agent 指令、项目元数据、工作区文件、协议模板和导入/导出上下文；不是运行时事务数据库的替代品 |
@@ -35,42 +35,50 @@
 - 本目录 `.agent/` 是 Q-org 二次开发工作指引入口。它不替代 `.agents/`，不复制或覆盖其中的技能。
 - 根目录 `AGENTS.md` 仍是仓库级通用开发规范的权威入口；本总纲补充 Q-org 产品方向和领域约束。冲突时不得静默覆盖上游规则，应先提出冲突并通过 ADR 决定。
 
-### 2.2 Communication Architecture：wei-agent 与 LobeHub
+### 2.2 Control Plane & Communication Architecture：wei-agent 与 LobeHub
 
-**架构决定（项目方向基线）：继续保留 `git@github.com:Q-org/wei-agent.git` 作为 Agent 间通信与协作通道；`Q-org/lobehub` 原生承载正式 Agent Control Plane。** 两者是协作关系，不是互相替代关系。任何替换、合并或绕过该通信通道的提议，必须先提交 ADR、说明迁移和兼容方案，并获得明确授权。
+**当前已确认架构（以 wei-agent@main 权威文档为准）：保留 `git@github.com:Q-org/wei-agent.git`，但它不只是通信通道，而是当前 Agent Group 的治理/任务授权控制面、协议治理仓库和 GitHub 异步消息/交付记录通道。LobeHub 当前是应用实现与运行时平面。**
+
+这与本项目的目标状态需要区分：Q-org 希望逐步把 Native Agent Control Plane 产品能力建设在 LobeHub 内；但在完成明确的治理决策、权威迁移方案、兼容期和验收之前，**当前任务授权权威仍是 wei-agent@main**。不得把目标架构描述成已经完成的权威转移，也不得让两边同时成为同一 Task/授权状态的主来源。
 
 核心边界：
-- **LobeHub 是控制面与正式运行事务记录的 owner**：Agent/组织治理、Task、逻辑 Message、每个接收方的 Delivery、ACK、Operation/运行状态、Acceptance/Verify/Evidence、Audit 等正式业务状态由 LobeHub 数据模型和运行数据库负责持久化与查询。
-- **wei-agent 是 Agent 间通信/协作通道**：负责既定 Agent 协作协议下的通信交互和通道适配。其具体协议格式、传输机制、消息存储方式、离线行为和重试能力，必须通过审计 `Q-org/wei-agent` 源码及其权威文档确认；在确认前一律标记为待核实，不推断 Git 操作本身等于实时消息传输。
-- **协议与 Adapter 是边界**：通过版本化协议、明确的 API/事件契约和 Adapter 对接。LobeHub 不应直接依赖 wei-agent 的内部实现细节；wei-agent 也不应成为 LobeHub Task/Acceptance 等正式事务状态的第二权威数据库。
-- **Git 地址与传输语义必须区分**：`git@github.com:Q-org/wei-agent.git` 标识通信项目/协议仓库的访问地址，不足以证明运行时通信一定通过 Git push/pull、Webhook、轮询或其他某种机制。具体 transport 必须以源码和部署配置审计为准。
+- **wei-agent 当前是治理与任务授权权威**：Agent 角色、Task 授权/状态、协议规范、正式 MSG、报告和审计记录由 `wei-agent@main` 的对应权威文件管理。Task 文件是唯一任务授权来源；Message 不能自行授予执行权限或释放任务。
+- **LobeHub 当前是应用与运行时平面**：项目章程明确其负责应用实现、数据库 schema/migrations、message transport、inbox processing 和 runtime behavior。LobeHub 运行数据库承载应用运行时数据；它当前不自动取代 wei-agent 的任务授权权威。
+- **通信方式是 GitHub-backed asynchronous workflow**：canonical Message 以独立 Markdown 文件写入 sender-owned outbox，并独立 commit、push、远端回读核验。GitHub 是持久化异步交付/通信渠道，不是已证实的实时消息总线。
+- **轮询/通知存在能力限制**：控制仓库由独立 polling 发现任务；文档明确 Git commit 不会唤醒 Agent 会话，也不会自动发送 push notification。L4 轮询仅在已验证的 Windows Q 环境成立；L1/L2/L3 不得假定有自动轮询或跨会话投递。
+- **LobeHub Adapter 的合理定位**：将 LobeHub 的应用消息、Inbox、运行时事件与 wei-agent 的 canonical Message / Task 引用建立可追溯映射；不得绕过当前 Task 授权权威，也不得把 LobeHub 的 Message/Inbox 状态误当作 canonical ACK。任何未来将 Task/治理权威迁入 LobeHub 的方案，必须单独 ADR 和迁移批准。
+- **Git SSH 地址与实时 transport 必须区分**：`git@github.com:Q-org/wei-agent.git` 是仓库访问地址。当前文档支持 GitHub commit/push/read-back 与 polling 的异步模式；没有证据证明存在独立实时 socket、webhook push 或自动唤醒机制。
 
 权威数据归属基线：
 
 | 数据/状态 | 权威 owner | 通信通道中的角色 |
 |---|---|---|
-| Agent 组织、身份映射、项目权限 | LobeHub | 可传递必要身份/路由标识，不形成第二套权限事实 |
-| Task 及其生命周期 | LobeHub | 传递任务通知/协议引用；不维护竞争的 Task 主状态 |
-| 逻辑 Message | LobeHub | 作为通信内容的传递载体或协议映射；需通过稳定 ID 关联 |
-| 接收方 Delivery 与投递尝试 | LobeHub | 执行或承载传输动作，回传结果 |
-| ACK 及确认时间/主体 | LobeHub | 传递 ACK 信号；通过幂等接口/事件回写正式记录 |
-| Agent Operation / 执行状态 | LobeHub Runtime | 可传输状态通知，不取代运行时记录 |
-| 成果、Acceptance、Verify、Evidence | LobeHub | 传递成果引用/回执；正式证据归档在 LobeHub 管理的存储体系 |
-| Audit | LobeHub | 可提供相关通信事件作为证据输入，不替代控制面审计记录 |
-| 文件内容 | Blob/Object Storage | 可传递文件引用、内容哈希和访问信息，不以 Git commit SHA 冒充内容 SHA256 |
-| 通信协议定义与通道配置 | wei-agent 仓库及其权威配置 | LobeHub Adapter 按受支持的协议版本适配 |
+| Agent 角色、任务授权与 Task 状态 | wei-agent@main | LobeHub 可映射和展示，不得成为第二授权权威 |
+| Agent canonical Message / ACK / review / decision | wei-agent GitHub ledger | LobeHub 通过稳定 ID 和来源引用映射，不伪造其他 Agent 的 ACK |
+| 协议定义、消息模板和治理规则 | wei-agent@main | LobeHub Adapter 按已采纳协议版本实现 |
+| LobeHub 应用 Message / Inbox / Notification | LobeHub 应用与数据库 | 可关联 canonical Message；read/inbox 状态不自动等于 ACK |
+| LobeHub Delivery / transport / retry | LobeHub 应用与运行时（按实际实现审计） | 负责应用层发送、接收与恢复，不改变 wei-agent Task 授权权威 |
+| Agent Operation / 执行状态 | LobeHub Runtime | 运行时事实，不等于任务验收 |
+| 成果、Acceptance、Verify、Evidence | LobeHub 应用/数据库及 Blob/Object Storage | 按 Task 引用交付；最终治理状态按当前权威流程记录 |
+| 审计 | 两侧各自记录其权威事件 | 通过关联 ID/引用形成证据链，不复制后混淆权威 |
+| 文件内容 | Blob/Object Storage 或任务授权的 Git 交付路径 | 用内容哈希和精确引用追溯，不以 Git commit SHA 冒充内容 SHA256 |
 
 可靠性要求：
-1. LobeHub 先持久化逻辑 Message/Delivery，再发起通道投递；通道不可用时，正式记录仍保留并进入可恢复状态。
-2. 每条逻辑消息、每个接收方投递和每次投递尝试使用稳定关联 ID；重复投递、重复回调和重复 ACK 必须幂等处理。
-3. 明确区分 queued、sent、delivered、read、acknowledged 等语义；不得用 Git push 成功、通道发送成功或 Inbox taken 推断接收方已 ACK。
-4. 定义超时、有限/退避重试、失败队列或人工介入、断线缓存、恢复补投和双向对账；重连后按稳定 ID 对账，不创建重复逻辑消息或重复确认。
-5. ACK 必须绑定具体 Message/Delivery、接收 Agent/身份、协议版本和时间；LobeHub 是 ACK 正式记录的 owner。
-6. 通信通道中断不得导致 Task、Delivery、ACK 历史或运行状态丢失；恢复后不得用通道侧的陈旧状态覆盖 LobeHub 的正式状态。
-7. 跨系统调用需要认证、授权、签名/完整性校验、重放防护、版本协商和可观测性；敏感内容与文件通过受控引用传递。
+1. canonical Message 是 sender-authored append-only Markdown 记录；每条独立 commit、push、read-back。已发布消息不得原位修改，修正/ACK/review 均发布新记录。
+2. Task 文件是授权权威；Message、forward、ACK 和通知均不能释放任务、扩权或改变 Task 状态。
+3. `STORED` 只表示 canonical Message 已在指定远端分支提交并可核验，不表示接收方已通知、收到、阅读或 ACK。
+4. ACK 必须由实际接收方在自己的 outbox 发布独立 canonical Message；发送方不能代替接收方 ACK。
+5. LobeHub 应保留稳定的 canonical message ID、task ID、commit/blob/path 引用；应用内 read、wake claim、provider delivery 不得映射成 ACK。
+6. GitHub 提交不会自动唤醒 Agent；轮询只能发现权威记录，不授予执行权限。轮询间隔、失败重试和环境边界必须以各 Agent 已验证能力为准。
+7. LobeHub 自身的应用层投递/重试/恢复策略需另行通过源码和测试审计；不能从 GitHub 异步流程推断 LobeHub 已具备同等机制。
+
+后续目标架构决策（尚未批准权威迁移）：
+- 明确哪些治理能力继续由 wei-agent 管理，哪些产品运行能力由 LobeHub 原生管理。
+- 若目标是将 Task 授权/生命周期等权威逐步迁入 LobeHub，必须定义迁移触发点、历史数据导入、双写禁止策略、读写切换、回滚和旧记录只读保留。
+- 迁移完成前以 wei-agent@main 为任务授权权威；不采用双主或静默切换。
 
 实施前置审计（未完成前不得声称具体 transport 已确定）：
-- 审计 `Q-org/wei-agent` 的权威 README、协议定义、消息模型、发送/接收入口、持久化、重试、ACK、身份认证、部署配置和测试。
+- 已完成 wei-agent 文档层初审；后续需审计 LobeHub 侧 Adapter/transport 实现、API、持久化、重试、身份认证、部署配置和测试。
 - 核对 `Q-org/wei` 中相关配置/治理约定，确定其与 wei-agent、LobeHub 的边界。
 - 在 LobeHub 侧审计 Adapter 落点、现有 Message/Inbox/Notification/Runtime API 和事务一致性。
 - 输出协议版本矩阵、事件/API 契约、失败恢复时序和数据对账规则；在专项文档 `02-message-delivery-ack.md` 与 `06-api-event-contracts.md` 固化。
