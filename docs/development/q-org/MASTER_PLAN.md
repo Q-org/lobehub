@@ -1,0 +1,187 @@
+# Q-org LobeHub 二次开发总纲
+
+> 状态：架构工作基线（持续审查、允许通过 ADR 修订）
+> 适用仓库：`Q-org/lobehub`
+> 基线分支：`canary`
+> 本文档用途：统一二次开发目标、边界、文档入口和 Agent 执行方式。本文不是对所有功能已实现的声明。
+
+## 1. 项目目标
+
+在 LobeHub 现有产品和运行时能力之上，增量建设 **Q-org Native Agent Control Plane**。控制面能力应成为 LobeHub 原生产品能力，覆盖 Agent 组织治理、任务协作、可靠消息、交付确认、验收证据和统一审计；不得仅把 LobeHub 当作外部控制面的聊天前端。
+
+核心原则：
+- 先审计和复用 LobeHub 已有能力，再决定增强或新建。
+- 增量扩展优先：独立领域模块、数据模型、服务/API、事件和适配器；避免无必要地重写核心。
+- 以数据库和对象存储中的正式记录为运行时事实来源；工作区文件不能替代事务数据。
+- 所有关键状态变更必须有权限校验、幂等策略、恢复策略和可追溯证据。
+- 设计、实现、测试和文档必须保持一致；未验证的结论明确标为待核实。
+
+## 2. 仓库与系统职责边界
+
+本总纲仅定义本仓库的二次开发边界，不代表其他仓库的当前实现已被本轮重新核实。
+
+| 系统/位置 | 职责 |
+|---|---|
+| `Q-org/lobehub` | LobeHub 产品源码；Native Agent Control Plane 的产品 UI、领域模型、服务/API、运行时集成和测试 |
+| `Q-org/wei` | 开发阶段控制面配置、Agent 协作协议、开发任务/治理记录、历史消息与评审证据、迁移来源（以其自身权威文档为准） |
+| `Q-org/wei-agent` | 独立 Agent 项目；不得将其代码或运行时职责未经设计决策直接并入 LobeHub |
+| LobeHub 运行数据库 | 运行时事务数据的正式来源 |
+| Blob/Object Storage | 正式文件和附件内容的存储来源 |
+| 工作区 `.agent` | Agent 指令、项目元数据、工作区文件、协议模板和导入/导出上下文；不是运行时事务数据库的替代品 |
+
+### 2.1 不要混淆两个目录
+
+- 仓库现有的 `.agents/` 是 LobeHub 自身的 Agent Skills、验收、UX 和脚本规范目录。必须保留，遵循根目录 `AGENTS.md` 的说明。
+- 本目录 `.agent/` 是 Q-org 二次开发工作指引入口。它不替代 `.agents/`，不复制或覆盖其中的技能。
+- 根目录 `AGENTS.md` 仍是仓库级通用开发规范的权威入口；本总纲补充 Q-org 产品方向和领域约束。冲突时不得静默覆盖上游规则，应先提出冲突并通过 ADR 决定。
+
+## 3. LobeHub 现有能力的复用原则
+
+以下是审查方向和当前工作基线，不等同于完整功能验收：
+
+| 领域 | 初步策略 | Q-org 工作重点 |
+|---|---|---|
+| Agent 管理与 Runtime | 复用并增强 | 组织、角色、职责、项目归属和治理关系 |
+| Task 生命周期 | 复用并增强 | Q-org 状态规则、认领、恢复和跨项目约束 |
+| Acceptance / Verify | 优先复用 | 将任务、运行记录、证据和最终验收关联 |
+| Message / Inbox | 复用并扩展 | 正式消息协议、接收方投递和可靠性 |
+| Delivery / ACK | 先核实再补齐 | 区分工作成果交付、消息投递和接收方 ACK |
+| File / Blob | 复用并增强 | 文件内容、SHA256、Git Blob SHA 的映射和追溯 |
+| Authorization / RBAC | 复用并扩展 | Agent 身份、项目范围、服务端强制授权 |
+| Scheduler / Monitoring | 先审计再增强 | 调度策略、Lease、恢复和运行证据 |
+| Audit | 复用并增强 | 覆盖控制面关键事件，保护审计历史 |
+| Project / Workspace | 复用并扩展 | 项目隔离、成员和跨项目协作规则 |
+
+任何“新建模块”的决定都必须附带：现有能力调查、无法复用的原因、数据归属、迁移兼容方案、API/事件边界、权限模型、测试计划。
+
+## 4. 领域语义：必须保持区分
+
+- **Message**：逻辑消息内容及其发送方/上下文。
+- **Delivery**：面向某一个接收方的一次投递实例；不同接收方应有独立状态和重试边界。
+- **Notification**：通知用户或系统的提醒机制，不自动等同于 Agent 消息。
+- **Read**：阅读行为或阅读时间。
+- **ACK**：接收方对特定投递作出的正式确认。
+- **Task completion**：任务根据执行结果和验收规则完成。
+- **Agent work delivery**：Agent 提交工作成果，不等同于消息 Delivery。
+
+不得推导：
+- 投递成功 ≠ 已阅读；
+- 已阅读 ≠ ACK；
+- ACK ≠ Task 完成；
+- Agent 提交成果 ≠ 用户/验收方接受成果；
+- Notification sent/delivered ≠ Agent 已确认消息。
+
+ACK 是否已有其他实现，必须先检查 schema、model、service、router 和测试后再决定是否新增模型或 API。
+
+## 5. 核心设计约束
+
+1. **身份和权限**：权限由后端校验；不能只靠前端隐藏按钮。所有查询和写操作都必须验证 workspace/project/resource 范围。
+2. **幂等**：消息创建、接收方投递创建、ACK 写入、任务认领和重试都要定义幂等键/唯一约束及重复请求行为。
+3. **重试与恢复**：重试不能重复创建逻辑消息；必须定义 Lease、超时、并发竞争、重新分配、死信/人工介入和断线恢复行为。
+4. **审计**：关键控制面事件要有主体、对象、动作、时间、结果和关联 ID；审计历史采用追加式语义。是否有数据库层防篡改能力须经源码验证。
+5. **数据标识**：业务 Blob ID、文件内容 SHA256、Git Blob SHA 是不同标识，不得混用。
+6. **多项目隔离**：Agent、Task、Message、Delivery、Evidence、Permission 和 Audit 的项目/workspace 作用域必须一致且可验证。
+7. **兼容性**：保留 LobeHub 现有 User、Chat、Model Provider、Session、Workspace、插件、Integration 等产品能力；避免破坏上游升级路径。
+8. **可观测性**：关键运行记录应通过稳定关联 ID 关联 Agent、Task、Operation、Message、Delivery、ACK、Evidence 和 Audit。
+
+## 6. 建议领域工作流
+
+### P0-A Agent Organization & Governance
+定义 Agent 的组织关系、角色、职责、项目归属、可执行范围和治理规则。先检查现有 Agent、Workspace、RBAC 及相关配置。
+
+### P0-B Reliable Message Delivery & ACK
+审计 Message、Inbox、Notification、Runtime Operation 和现有测试；确认每个接收方的独立投递状态、重试、幂等、ACK 和超时恢复。不得把 Inbox taken/read 直接当作正式 ACK。
+
+### P0-C Task Acceptance & Evidence
+复用 Task、Acceptance、Verify Run、Verify Evidence；明确任务执行、成果提交、验证和最终接受之间的状态关系。
+
+### P0-D Unified Governance Audit
+定义 Agent、Task、Message、Delivery、ACK、权限变更、验收等事件的统一审计字段、关联关系、访问控制和保留策略。
+
+以上是工作分解，不是实现完成声明。每个 P0 项必须先完成源码证据审计，再冻结协议和数据模型。
+
+## 7. 文档目录与权威性
+
+```text
+.agent/
+└── README.md                         # Q-org Agent 工作入口、强制执行规则
+
+docs/development/q-org/
+├── MASTER_PLAN.md                    # 本总纲：目标、边界、领域、路线
+├── 00-capability-gap-analysis.md     # 源码能力盘点：复用/增强/新增及证据
+├── 01-architecture-decisions.md     # 架构决策记录索引
+├── 02-message-delivery-ack.md       # Message / Delivery / ACK 协议
+├── 03-task-acceptance-evidence.md   # Task / Acceptance / Verify / Evidence
+├── 04-governance-audit.md           # RBAC、审计和治理
+├── 05-data-model-migration.md       # 数据模型、迁移和兼容
+├── 06-api-event-contracts.md        # API、事件、幂等和错误语义
+├── 07-product-ui.md                 # 管理界面与交互设计
+└── 08-implementation-roadmap.md     # 阶段、依赖、验收和发布路线
+`.agents/`                           # LobeHub 原有 Skills/项目规范，保持原样
+AGENTS.md                             # LobeHub 仓库级开发规则，保持其权威性
+```
+
+权威性规则：
+- 本总纲定义 Q-org 二次开发的目标和边界。
+- 专项文档定义领域协议和实现细节；与总纲冲突时必须更新总纲或记录 ADR。
+- 源码和数据库实际状态是“当前实现是什么”的最终证据；文档不得把计划写成已实现。
+- `.agent/README.md` 是其他 Agent 的执行入口，只维护简明规则和链接，不复制完整设计。
+
+## 8. 其他 Agent 的强制执行流程
+
+任何 Agent 接手本仓库的 Q-org 二次开发任务，必须按以下顺序工作：
+
+1. 读取根目录 `AGENTS.md`，遵循 LobeHub 仓库规范。
+2. 读取 `.agent/README.md`，确认 Q-org 项目边界、目标和执行规则。
+3. 读取本总纲 `docs/development/q-org/MASTER_PLAN.md`。
+4. 根据任务读取对应专项文档；如果专项文档尚不存在，先做源码调查并创建/更新设计文档，不得凭空假设。
+5. 检查当前分支、工作区状态和目标文件；不得覆盖其他 Agent 的未提交工作。
+6. 先检索真实实现和测试，再提出改动；优先复用 LobeHub 现有能力。
+7. 明确标注结论为 **已由源码确认 / 设计建议 / 待核实**，每个关键结论给出文件路径、符号名和必要的测试证据。
+8. 先写或更新测试，再做最小增量实现；遵循相邻模块的目录、类型、错误处理和事务习惯。
+9. 检查服务端授权、项目隔离、幂等、并发、重试、恢复、审计和数据迁移影响。
+10. 运行与改动范围匹配的检查，遵循根目录 `AGENTS.md` 的质量要求；不得声称运行过未实际执行的测试。
+11. 更新相关专项文档和 ADR；总结改动、验证结果、风险和未完成项。
+12. 未获明确授权，不得直接写入 `canary`、发布、部署或进行破坏性数据操作。
+
+### 每项任务开始前必须输出
+
+- 任务目标与验收条件；
+- 关联领域和受影响模块；
+- 已有能力复用调查；
+- 预计修改文件/数据/API；
+- 权限、兼容、迁移和风险；
+- 验证计划。
+
+### 每项任务结束时必须输出
+
+- 实际修改的文件和行为；
+- 测试/检查命令及真实结果；
+- 数据库/API/事件兼容影响；
+- 安全、权限、审计和恢复检查；
+- 文档/ADR 更新；
+- 未解决问题和后续事项。
+
+## 9. 变更治理
+
+- 新增领域概念、状态机、持久化实体、跨模块 API、事件契约或权限边界时，先记录 ADR。
+- ADR 至少包含：背景、现状证据、备选方案、决定、后果、迁移/回滚、测试要求和日期。
+- 不允许只在聊天中做出长期架构决定；决定必须进入版本控制文档。
+- 对源码现状的结论必须指向具体路径和符号；对推断和计划必须明确标记。
+- 文档变更与代码变更分开审查；纯文档变更也要检查链接、路径和术语一致性。
+
+## 10. 当前基线与待办
+
+本文件最初建立时读取的远端基线：
+- 仓库：`Q-org/lobehub`
+- 分支：`canary`
+- Commit：`b5ec23e2780302f8fbea311ddfa052ccc29c41bb`
+- 版本：`2.3.7`（该值仅代表当时读取到的 package 元数据）
+
+基线会变化。Agent 开始新任务时必须重新确认目标分支和 HEAD，不得把上述 SHA 当作永久最新版本。
+
+近期优先工作：
+1. 完成 P0-B Message / Inbox / Notification / Delivery / ACK 的完整 Router、Service、Model、Schema 和测试审计。
+2. 形成可靠投递和 ACK 协议，确认现有实现边界后再决定 schema/API 变更。
+3. 完成 P0-A、P0-C、P0-D 专项审计。
+4. 汇总能力差距、数据迁移和实施路线。
