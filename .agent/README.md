@@ -27,9 +27,11 @@
 7. Blob/File ID、内容 SHA256、Git Blob SHA 是不同标识，不得混用。
 8. 事务数据以运行数据库为准，正式文件内容以 Blob/Object Storage 为准；工作区文件不是运行时数据库。
 9. 源码结论必须附文件路径/符号/测试证据；区分“已确认”“设计建议”“待核实”。
-11. 保留 `git@github.com:Q-org/wei-agent.git` 作为 Agent 间通信/协作通道；不得未经 ADR 和明确授权替换、合并或绕过它。涉及通信任务时，必须同时检查 wei-agent 协议与 LobeHub 侧 Adapter/接口，明确两边的数据所有权。
-12. 不得把 Git 仓库本身假定为实时消息总线；具体传输机制、投递语义和离线恢复方式必须以 wei-agent 源码审计为准。
 10. 未经明确授权，不得直接修改 `canary`、部署、发布或执行破坏性迁移；不得覆盖其他 Agent 的工作。
+
+11. 保留 `git@github.com:Q-org/wei-agent.git`，但准确理解其当前职责：它是 Agent Group 的治理/任务授权控制面、协议治理仓库和 GitHub 异步消息/交付记录通道，不只是消息传输工具。
+12. 当前权威 Task、Agent 角色、协议、报告和审计记录由 `wei-agent@main` 管理；LobeHub 当前负责应用实现、数据库 schema/migrations、消息传输、Inbox 处理和 Runtime 行为。任何权威迁移必须经明确决策和迁移计划，不得形成双主。
+13. GitHub commit 不会自动唤醒 Agent；除已验证的 L4 Windows Q polling 外，不得假设其他 Agent 有自动轮询或跨会话投递能力。
 
 ## 工作方式
 
