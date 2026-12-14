@@ -54,7 +54,7 @@ forwarded_message:
     ref: "main"
     commit_sha: "${sha}"
     blob_sha: "${sha}"
-    canonical_url: "https://github.com/Q-org/wei-agent/blob/main/messages/example.md"
+    canonical_url: "https://github.com/Q-org/wei-agent/blob/main/messages/GPT-Assistant/outbox/GPT-Assistant-MSG-20261207-021-header-only-forwarding-rule.md"
     reference_status: "READ_AND_VERIFIED"
   forwarding_purpose: "Notify recipient of the rule"
   requested_recipient_action: "Read the source message"
