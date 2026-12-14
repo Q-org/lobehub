@@ -78,7 +78,7 @@ describe('resolveQOrgSource', () => {
   it('rejects a missing source path with a typed error', async () => {
     const fetcher = vi.fn();
     await expect(
-      resolveQOrgSource(makeLocator({ path: undefined as unknown as string }), { fetcher }),
+      resolveQOrgSource({ ...makeLocator(), path: undefined as unknown as string }, { fetcher }),
     ).rejects.toBeInstanceOf(QOrgSourceResolutionError);
     expect(fetcher).not.toHaveBeenCalled();
   });
