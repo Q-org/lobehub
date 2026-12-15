@@ -78,10 +78,41 @@ describe('parseQOrgMessage', () => {
     expect(parsed.body).toBe('');
   });
 
-  it('rejects a formal forward that copies a body', () => {
-    expect(() => parseQOrgMessage(`${forwardedMessage}\nCopied summary.\n`)).toThrow(
-      'must be header-only',
+  it('accepts a protocol-compliant reference-forward body containing only routing evidence', () => {
+    const routingEvidence = [
+      '',
+      'Routing evidence (not copied source content):',
+      '- path: messages/L4-Executor/outbox/example.md',
+      '- commit: ' + sha,
+      '- blob: ' + sha,
+      '',
+    ].join('\n');
+    const parsed = parseQOrgMessage(forwardedMessage + routingEvidence, { requireStored: true });
+
+    expect(parsed.metadata.forwarded_message?.content_copied).toBe(false);
+    expect(parsed.body).toContain('path: messages/L4-Executor/outbox/example.md');
+    expect(parsed.body).toContain('commit: ' + sha);
+    expect(parsed.body).toContain('blob: ' + sha);
+  });
+
+  it('does not treat an indented Markdown separator inside a YAML block scalar as the front-matter terminator', () => {
+    const withBlockScalar = normalMessage.replace(
+      'references: []',
+      'references: []\nsummary: |\n  First paragraph\n  ---\n  Still part of the summary',
     );
+    const parsed = parseQOrgMessage(withBlockScalar, { requireStored: true });
+
+    expect(parsed.rawFrontmatter).toContain('  ---');
+    expect(parsed.rawFrontmatter).toContain('Still part of the summary');
+    expect(parsed.body.trim()).toBe('Report body.');
+  });
+
+  it('preserves Markdown separators in the body after the root-level front-matter terminator', () => {
+    const withBodyRule = normalMessage + '\n---\n\nSecond section.\n';
+    const parsed = parseQOrgMessage(withBodyRule, { requireStored: true });
+
+    expect(parsed.body).toContain('---');
+    expect(parsed.body).toContain('Second section.');
   });
 
   it('rejects unknown message types', () => {
