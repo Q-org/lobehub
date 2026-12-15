@@ -1,6 +1,8 @@
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
 
+export const MAX_CANONICAL_MESSAGE_BYTES = 1_048_576;
+
 const MESSAGE_TYPES = [
   'TASK_REQUEST',
   'REPORT',
@@ -93,17 +95,41 @@ export interface ParseQOrgMessageOptions {
   requireStored?: boolean;
 }
 
+function utf8ByteLengthUpTo(value: string, limit: number): number {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes += 1;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) { bytes += 4; index += 1; }
+      else bytes += 3;
+    } else bytes += 3;
+    if (bytes > limit) return bytes;
+  }
+  return bytes;
+}
+
 /**
  * Parse and validate a Q-org canonical Markdown Message.
  *
  * This validates protocol structure only. It does not fetch or verify source
  * commits/blobs, authenticate a sender, deliver notifications, ACK receipt,
- * or grant Task execution authority.
+ * or grant Task execution authority. See ADR-QORG-001 §§2.3 and 2.6.
  */
 export function parseQOrgMessage(
   markdown: string,
   options: ParseQOrgMessageOptions = {},
 ): ParsedQOrgMessage {
+  if (typeof markdown !== 'string') {
+    throw new QOrgMessageValidationError(['canonical Message content must be a string']);
+  }
+  if (utf8ByteLengthUpTo(markdown, MAX_CANONICAL_MESSAGE_BYTES) > MAX_CANONICAL_MESSAGE_BYTES) {
+    throw new QOrgMessageValidationError([
+      'canonical Message content exceeds the 1,048,576-byte limit',
+    ]);
+  }
   const normalized = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   const opening = normalized.match(/^---\n/);
   if (!opening) {
