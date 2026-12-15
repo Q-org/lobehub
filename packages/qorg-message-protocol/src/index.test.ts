@@ -107,6 +107,20 @@ describe('parseQOrgMessage', () => {
     expect(parsed.body.trim()).toBe('Report body.');
   });
 
+  it('recognizes YAML block scalar indentation and chomping indicators in either valid order', () => {
+    for (const indicator of ['|-2', '|2-']) {
+      const withBlockScalar = normalMessage.replace(
+        'references: []',
+        `references: []\\nsummary: ${indicator}\\n  First paragraph\\n  ---\\n  Still part of the summary`,
+      );
+      const parsed = parseQOrgMessage(withBlockScalar, { requireStored: true });
+
+      expect(parsed.rawFrontmatter).toContain('  ---');
+      expect(parsed.rawFrontmatter).toContain('Still part of the summary');
+      expect(parsed.body.trim()).toBe('Report body.');
+    }
+  });
+
   it('preserves Markdown separators in the body after the root-level front-matter terminator', () => {
     const withBodyRule = normalMessage + '\n---\n\nSecond section.\n';
     const parsed = parseQOrgMessage(withBodyRule, { requireStored: true });
