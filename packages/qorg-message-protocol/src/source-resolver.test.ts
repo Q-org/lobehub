@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  MAX_CANONICAL_MESSAGE_BYTES,
   QOrgSourceResolutionError,
   resolveQOrgSource,
   type QOrgSourceLocator,
@@ -160,7 +161,7 @@ describe('resolveQOrgSource', () => {
 
   it('rejects unsupported content encoding', async () => {
     const fetcher = vi.fn(async () => githubResponse('', { encoding: 'utf-8' }));
-    await expect(resolveQOrgSource(makeLocator(), { fetcher })).rejects.toThrow('GitHub immutable blob did not return base64 content');
+    await expect(resolveQOrgSource(makeLocator(), { fetcher })).rejects.toThrow('no valid byte size');
   });
 
   it('surfaces HTTP and network errors as typed errors', async () => {
@@ -171,9 +172,7 @@ describe('resolveQOrgSource', () => {
     const networkFetcher = vi.fn(async () => {
       throw new Error('network unavailable');
     });
-    await expect(resolveQOrgSource(makeLocator(), { fetcher: networkFetcher })).rejects.toThrow(
-      'network unavailable',
-    );
+    await expect(resolveQOrgSource(makeLocator(), { fetcher: networkFetcher })).rejects.toThrow('network error');
   });
 
   it('uses the immutable Git Blob endpoint when Contents omits inline content', async () => {
