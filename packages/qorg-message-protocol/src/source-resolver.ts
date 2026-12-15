@@ -38,6 +38,7 @@ const decodeSegment = (segment: string, label: string): string => {
   }
 };
 
+// ADR-QORG-001 §2.6: traversal and encoded-separator variants must fail closed before I/O.
 const validateSegments = (segments: string[], label: string) => {
   if (
     segments.length === 0 ||
@@ -125,6 +126,9 @@ function validateLocator(locator: QOrgSourceLocator) {
 }
 
 function decodeBase64Utf8(encodedContent: string, declaredSize?: number): string {
+  if (encodedContent.length > MAX_CANONICAL_MESSAGE_BYTES * 2) {
+    throw new QOrgSourceResolutionError('Canonical Message content exceeds the 1,048,576-byte limit');
+  }
   const compact = encodedContent.replace(/\s/g, '');
   if (
     compact.length % 4 !== 0 ||
@@ -207,6 +211,7 @@ export async function resolveQOrgSource(
     path?: unknown;
     size?: unknown;
   };
+  // ADR-QORG-001 §2.6: bind the fetched file to the requested canonical path and immutable blob.
   if (file.type !== 'file' || file.path !== locator.path) {
     throw new QOrgSourceResolutionError('GitHub response does not identify the requested file path');
   }
