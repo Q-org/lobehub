@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   isQOrgMessageValidationError,
+  MAX_CANONICAL_MESSAGE_BYTES,
   parseQOrgMessage,
 } from './index';
 
@@ -108,4 +109,27 @@ describe('parseQOrgMessage', () => {
       expect(isQOrgMessageValidationError(error)).toBe(true);
     }
   });
+
+  it('rejects empty input and missing front matter', () => {
+    expect(() => parseQOrgMessage('')).toThrow('Front Matter');
+    expect(() => parseQOrgMessage('plain text')).toThrow('Front Matter');
+  });
+
+  it('rejects malformed YAML with a typed validation error', () => {
+    const invalid = normalMessage.replace('message_id: "L4-MSG-20261208-001"', 'message_id: [unterminated');
+    expect(() => parseQOrgMessage(invalid)).toThrow('Invalid Q-org Message');
+  });
+
+  it('enforces the 1 MiB UTF-8 byte limit below, at and above the boundary', () => {
+    const prefixBytes = new TextEncoder().encode(normalMessage).byteLength;
+    const exact = normalMessage + 'x'.repeat(MAX_CANONICAL_MESSAGE_BYTES - prefixBytes);
+    expect(new TextEncoder().encode(exact).byteLength).toBe(MAX_CANONICAL_MESSAGE_BYTES);
+    expect(() => parseQOrgMessage(normalMessage)).not.toThrow();
+    expect(() => parseQOrgMessage(exact)).not.toThrow();
+    expect(() => parseQOrgMessage(exact + 'x')).toThrow('1,048,576-byte limit');
+    expect(() => parseQOrgMessage(normalMessage + '界'.repeat(MAX_CANONICAL_MESSAGE_BYTES))).toThrow(
+      '1,048,576-byte limit',
+    );
+  });
+
 });
