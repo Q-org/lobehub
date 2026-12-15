@@ -246,4 +246,12 @@ describe('resolveQOrgSource', () => {
     expect((caught as Error).message).not.toContain(token);
   });
 
+
+  it('accepts an exact 1 MiB UTF-8 source payload', async () => {
+    const exact = 'x'.repeat(MAX_CANONICAL_MESSAGE_BYTES);
+    const fetcher = vi.fn(async () => githubResponse(exact));
+    const result = await resolveQOrgSource(makeLocator(), { fetcher });
+    expect(result.content).toHaveLength(MAX_CANONICAL_MESSAGE_BYTES);
+  });
+
 });
