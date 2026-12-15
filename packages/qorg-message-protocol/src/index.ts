@@ -128,10 +128,11 @@ function findFrontMatterClosingIndex(markdown: string, startIndex: number): numb
 
     if (line === '---') return lineStart - 1;
 
-    const scalarHeader = line.match(/^( *)(?:[^#][^:]*:\s*|-\s*)([>|])([1-9]?)([+-]?)(?:\s+#.*)?\s*$/);
+    const scalarHeader = line.match(/^( *)(?:[^#][^:]*:\s*|-\s*)([>|])(?:(?:([1-9])([+-]?)|([+-])([1-9])?)?)(?:\s+#.*)?\s*$/);
     if (scalarHeader) {
       scalarParentIndent = scalarHeader[1].length;
-      scalarContentIndent = scalarHeader[3] ? scalarParentIndent + Number(scalarHeader[3]) : null;
+      const explicitIndent = scalarHeader[3] ?? scalarHeader[6];
+      scalarContentIndent = explicitIndent ? scalarParentIndent + Number(explicitIndent) : null;
     }
 
     lineStart = lineEnd + 1;
