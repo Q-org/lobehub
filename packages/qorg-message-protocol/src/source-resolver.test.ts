@@ -160,7 +160,7 @@ describe('resolveQOrgSource', () => {
 
   it('rejects unsupported content encoding', async () => {
     const fetcher = vi.fn(async () => githubResponse('', { encoding: 'utf-8' }));
-    await expect(resolveQOrgSource(makeLocator(), { fetcher })).rejects.toThrow('base64 file content');
+    await expect(resolveQOrgSource(makeLocator(), { fetcher })).rejects.toThrow('GitHub immutable blob did not return base64 content');
   });
 
   it('surfaces HTTP and network errors as typed errors', async () => {
@@ -175,4 +175,76 @@ describe('resolveQOrgSource', () => {
       'network unavailable',
     );
   });
+
+  it('uses the immutable Git Blob endpoint when Contents omits inline content', async () => {
+    const content = 'blob fallback content';
+    const contents = new Response(JSON.stringify({
+      type: 'file', path, sha, size: content.length, encoding: 'none', content: '',
+    }), { status: 200 });
+    const blob = new Response(JSON.stringify({
+      sha, size: content.length, encoding: 'base64', content: btoa(content),
+    }), { status: 200 });
+    const fetcher = vi.fn().mockResolvedValueOnce(contents).mockResolvedValueOnce(blob);
+    const result = await resolveQOrgSource(makeLocator(), { fetcher });
+    expect(result.content).toBe(content);
+    expect(fetcher).toHaveBeenNthCalledWith(
+      2,
+      `https://api.github.com/repos/Q-org/wei-agent/git/blobs/${sha}`,
+      expect.anything(),
+    );
+  });
+
+  it('rejects source content above 1 MiB before blob retrieval', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      type: 'file', path, sha, size: MAX_CANONICAL_MESSAGE_BYTES + 1, encoding: 'none', content: '',
+    }), { status: 200 }));
+    await expect(resolveQOrgSource(makeLocator(), { fetcher })).rejects.toThrow('1,048,576-byte limit');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts multibyte UTF-8 source size in bytes', async () => {
+    const multibyteBytes = new TextEncoder().encode('界'.repeat(349526)).byteLength;
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      type: 'file', path, sha, size: multibyteBytes, encoding: 'none', content: '',
+    }), { status: 200 }));
+    expect(multibyteBytes).toBeGreaterThan(MAX_CANONICAL_MESSAGE_BYTES);
+    await expect(resolveQOrgSource(makeLocator(), { fetcher })).rejects.toThrow('1,048,576-byte limit');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects base64 payloads above 1 MiB before atob decoding', async () => {
+    const overLimit = 'x'.repeat(MAX_CANONICAL_MESSAGE_BYTES + 1);
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      type: 'file', path, sha, encoding: 'base64', content: btoa(overLimit),
+    }), { status: 200 }));
+    await expect(resolveQOrgSource(makeLocator(), { fetcher })).rejects.toThrow('1,048,576-byte limit');
+  });
+
+  it('keeps concurrent resolutions isolated and does not share cached results', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(githubResponse('first result'))
+      .mockResolvedValueOnce(githubResponse('second result'));
+    const [first, second] = await Promise.all([
+      resolveQOrgSource(makeLocator(), { fetcher }),
+      resolveQOrgSource(makeLocator(), { fetcher }),
+    ]);
+    expect(first.content).toBe('first result');
+    expect(second.content).toBe('second result');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not leak token-bearing fetch exception text', async () => {
+    const token = 'ghp_sensitive_test_token';
+    const fetcher = vi.fn(async () => { throw new Error(`Authorization: Bearer ${token}`); });
+    let caught: unknown;
+    try {
+      await resolveQOrgSource(makeLocator(), { fetcher, token });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(QOrgSourceResolutionError);
+    expect((caught as Error).message).toContain('network error');
+    expect((caught as Error).message).not.toContain(token);
+  });
+
 });
