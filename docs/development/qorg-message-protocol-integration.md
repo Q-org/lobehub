@@ -10,7 +10,7 @@
 
 ## Parser guarantees
 
-The parser validates required metadata, protocol enums, unique YAML keys, and formal reference-forward invariants. Formal reference-forwards must preserve the original recipient list, include exact source commit/blob locators, set content_copied: false, and have an empty Markdown body.
+The parser validates required metadata, protocol enums, unique YAML keys, and formal reference-forward invariants. Formal reference-forwards must preserve the original recipient list, include exact source commit/blob locators, and set content_copied: false. A forwarding body may contain concise routing or evidence metadata (for example, source path/commit/blob references); it must not copy or merely restate the source message body.
 
 The parser does not perform GitHub I/O, source SHA verification, sender authentication, delivery, retries, ACK publication, or Task authorization.
 
