@@ -1,3 +1,5 @@
+export const MAX_CANONICAL_MESSAGE_BYTES = 1_048_576;
+
 export interface QOrgSourceLocator {
   repository: string;
   path: string;
@@ -57,6 +59,7 @@ const validateSegments = (segments: string[], label: string) => {
   }
 };
 
+/** ADR-QORG-001 §2.6: immutable source identity binds repository, path, commit and blob. */
 function validateLocator(locator: QOrgSourceLocator) {
   if (typeof locator.repository !== 'string' || !REPOSITORY.test(locator.repository)) {
     throw new QOrgSourceResolutionError('Source repository must be owner/repository');
@@ -76,7 +79,7 @@ function validateLocator(locator: QOrgSourceLocator) {
   validateSegments(pathSegments, 'path');
   validateSegments(refSegments, 'ref');
 
-  // Require the canonical host literally, so credentials, explicit ports,
+  // ADR-QORG-001 §2.6: require the canonical host literally, so credentials, explicit ports,
   // look-alike hosts, trailing dots, and alternate schemes are rejected.
   if (typeof locator.canonical_url !== 'string' || !/^https:\/\/github\.com\//.test(locator.canonical_url)) {
     throw new QOrgSourceResolutionError('Source canonical_url must use the exact https://github.com host');
@@ -121,6 +124,37 @@ function validateLocator(locator: QOrgSourceLocator) {
   }
 }
 
+function decodeBase64Utf8(encodedContent: string, declaredSize?: number): string {
+  const compact = encodedContent.replace(/\\s/g, '');
+  if (
+    compact.length % 4 !== 0 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(compact)
+  ) {
+    throw new QOrgSourceResolutionError('GitHub file content is not valid base64 UTF-8');
+  }
+
+  const padding = compact.endsWith('==') ? 2 : compact.endsWith('=') ? 1 : 0;
+  const decodedLength = (compact.length / 4) * 3 - padding;
+  if (declaredSize !== undefined && declaredSize !== decodedLength) {
+    throw new QOrgSourceResolutionError('GitHub source size does not match its encoded content');
+  }
+  if (decodedLength > MAX_CANONICAL_MESSAGE_BYTES) {
+    throw new QOrgSourceResolutionError('Canonical Message content exceeds the 1,048,576-byte limit');
+  }
+
+  try {
+    const binary = atob(compact);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new QOrgSourceResolutionError('GitHub file content is not valid base64 UTF-8');
+  }
+}
+
+function safeRequestContext(locator: QOrgSourceLocator): string {
+  return `repository=${locator.repository}; path=${locator.path}; commit=${locator.commit_sha}`;
+}
+
 export async function resolveQOrgSource(
   locator: QOrgSourceLocator,
   options: { fetcher?: GitHubFetch; token?: string } = {},
@@ -142,14 +176,17 @@ export async function resolveQOrgSource(
   let response: Response;
   try {
     response = await fetcher(endpoint, { headers });
-  } catch (error) {
+  } catch {
+    // Never surface arbitrary fetch exception text: it may contain URLs, headers or credentials.
     throw new QOrgSourceResolutionError(
-      `GitHub source request failed: ${error instanceof Error ? error.message : 'unknown network error'}`,
+      `GitHub Contents GET failed (network error; ${safeRequestContext(locator)})`,
     );
   }
 
   if (!response.ok) {
-    throw new QOrgSourceResolutionError(`GitHub source request failed with HTTP ${response.status}`);
+    throw new QOrgSourceResolutionError(
+      `GitHub Contents GET failed (HTTP ${response.status}; ${safeRequestContext(locator)})`,
+    );
   }
 
   let payload: unknown;
@@ -168,6 +205,7 @@ export async function resolveQOrgSource(
     encoding?: unknown;
     content?: unknown;
     path?: unknown;
+    size?: unknown;
   };
   if (file.type !== 'file' || file.path !== locator.path) {
     throw new QOrgSourceResolutionError('GitHub response does not identify the requested file path');
@@ -175,24 +213,69 @@ export async function resolveQOrgSource(
   if (typeof file.sha !== 'string' || file.sha.toLowerCase() !== locator.blob_sha.toLowerCase()) {
     throw new QOrgSourceResolutionError('Fetched Git blob SHA does not match the pinned blob_sha');
   }
-  if (file.encoding !== 'base64' || typeof file.content !== 'string') {
-    throw new QOrgSourceResolutionError('GitHub did not return base64 file content; oversized or unsupported content');
+  const contentApiSize = typeof file.size === 'number' ? file.size : undefined;
+  if (contentApiSize !== undefined && contentApiSize > MAX_CANONICAL_MESSAGE_BYTES) {
+    throw new QOrgSourceResolutionError('Canonical Message content exceeds the 1,048,576-byte limit');
   }
 
-  let content: string;
-  try {
-    const binary = atob(file.content.replace(/\s/g, ''));
-    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    throw new QOrgSourceResolutionError('GitHub file content is not valid base64 UTF-8');
+  let encodedContent: string;
+  let declaredSize = contentApiSize;
+  if (file.encoding === 'base64' && typeof file.content === 'string') {
+    encodedContent = file.content;
+  } else {
+    // Contents API may omit inline base64 above its provider threshold.
+    // Fetch the immutable, already path-bound blob by SHA; provider threshold != app policy.
+    const blobEndpoint = `https://api.github.com/repos/${locator.repository}/git/blobs/${locator.blob_sha}`;
+    let blobResponse: Response;
+    try {
+      blobResponse = await fetcher(blobEndpoint, { headers });
+    } catch {
+      throw new QOrgSourceResolutionError(
+        `GitHub Git Blob GET failed (network error; ${safeRequestContext(locator)})`,
+      );
+    }
+    if (!blobResponse.ok) {
+      throw new QOrgSourceResolutionError(
+        `GitHub Git Blob GET failed (HTTP ${blobResponse.status}; ${safeRequestContext(locator)})`,
+      );
+    }
+
+    let blobPayload: unknown;
+    try {
+      blobPayload = await blobResponse.json();
+    } catch {
+      throw new QOrgSourceResolutionError('GitHub returned invalid JSON for the immutable blob');
+    }
+    if (!blobPayload || typeof blobPayload !== 'object') {
+      throw new QOrgSourceResolutionError('GitHub returned an invalid immutable blob response');
+    }
+
+    const blob = blobPayload as { sha?: unknown; size?: unknown; encoding?: unknown; content?: unknown };
+    if (typeof blob.sha !== 'string' || blob.sha.toLowerCase() !== locator.blob_sha.toLowerCase()) {
+      throw new QOrgSourceResolutionError('Fetched Git blob SHA does not match the pinned blob_sha');
+    }
+    if (typeof blob.size !== 'number' || blob.size < 0) {
+      throw new QOrgSourceResolutionError('GitHub immutable blob response has no valid byte size');
+    }
+    if (blob.size > MAX_CANONICAL_MESSAGE_BYTES) {
+      throw new QOrgSourceResolutionError('Canonical Message content exceeds the 1,048,576-byte limit');
+    }
+    if (declaredSize !== undefined && blob.size !== declaredSize) {
+      throw new QOrgSourceResolutionError('GitHub Contents and Git Blob sizes do not match');
+    }
+    if (blob.encoding !== 'base64' || typeof blob.content !== 'string') {
+      throw new QOrgSourceResolutionError('GitHub immutable blob did not return base64 content');
+    }
+    encodedContent = blob.content;
+    declaredSize = blob.size;
   }
 
+  const content = decodeBase64Utf8(encodedContent, declaredSize);
   return {
     repository: locator.repository,
     path: locator.path,
     commitSha: locator.commit_sha,
-    blobSha: file.sha,
+    blobSha: locator.blob_sha,
     content,
   };
 }
