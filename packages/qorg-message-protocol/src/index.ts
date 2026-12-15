@@ -208,11 +208,6 @@ export function parseQOrgMessage(
     throw new QOrgMessageValidationError(['message_status must be STORED for a published canonical Message']);
   }
 
-  if (validation.data.forwarded_message && body.trim().length > 0) {
-    throw new QOrgMessageValidationError([
-      'A formal reference-forward must be header-only and must not contain a Markdown body',
-    ]);
-  }
 
   return {
     metadata: validation.data,
