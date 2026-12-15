@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_CANONICAL_MESSAGE_BYTES,
-  MAX_CANONICAL_MESSAGE_BYTES,
   QOrgSourceResolutionError,
   resolveQOrgSource,
   type QOrgSourceLocator,
