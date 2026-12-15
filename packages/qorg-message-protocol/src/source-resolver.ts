@@ -125,7 +125,7 @@ function validateLocator(locator: QOrgSourceLocator) {
 }
 
 function decodeBase64Utf8(encodedContent: string, declaredSize?: number): string {
-  const compact = encodedContent.replace(/\\s/g, '');
+  const compact = encodedContent.replace(/\s/g, '');
   if (
     compact.length % 4 !== 0 ||
     !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(compact)
