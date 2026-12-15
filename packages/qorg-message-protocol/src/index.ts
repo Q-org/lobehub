@@ -95,6 +95,51 @@ export interface ParseQOrgMessageOptions {
   requireStored?: boolean;
 }
 
+/**
+ * Find the root-level front-matter terminator without mistaking an indented
+ * Markdown separator inside a YAML block scalar for the closing delimiter.
+ * YAML block scalar content is indented relative to its header; blank lines
+ * remain part of the scalar until a non-blank line exits that indentation.
+ */
+function findFrontMatterClosingIndex(markdown: string, startIndex: number): number {
+  let lineStart = startIndex;
+  let scalarParentIndent: number | null = null;
+  let scalarContentIndent: number | null = null;
+
+  while (lineStart <= markdown.length) {
+    const lineEnd = markdown.indexOf('\n', lineStart);
+    if (lineEnd < 0) return -1;
+    const line = markdown.slice(lineStart, lineEnd);
+    const indent = line.match(/^ */)?.[0].length ?? 0;
+
+    if (scalarParentIndent !== null) {
+      if (line.trim().length === 0) {
+        lineStart = lineEnd + 1;
+        continue;
+      }
+      if (indent > scalarParentIndent && (scalarContentIndent === null || indent >= scalarContentIndent)) {
+        if (scalarContentIndent === null) scalarContentIndent = indent;
+        lineStart = lineEnd + 1;
+        continue;
+      }
+      scalarParentIndent = null;
+      scalarContentIndent = null;
+    }
+
+    if (line === '---') return lineStart - 1;
+
+    const scalarHeader = line.match(/^( *)(?:[^#][^:]*:\s*|-\s*)([>|])([1-9]?)([+-]?)(?:\s+#.*)?\s*$/);
+    if (scalarHeader) {
+      scalarParentIndent = scalarHeader[1].length;
+      scalarContentIndent = scalarHeader[3] ? scalarParentIndent + Number(scalarHeader[3]) : null;
+    }
+
+    lineStart = lineEnd + 1;
+  }
+
+  return -1;
+}
+
 function utf8ByteLengthUpTo(value: string, limit: number): number {
   let bytes = 0;
   for (let index = 0; index < value.length; index += 1) {
@@ -136,7 +181,7 @@ export function parseQOrgMessage(
     throw new QOrgMessageValidationError(['YAML Front Matter must begin at the first line']);
   }
 
-  const closingIndex = normalized.indexOf('\n---\n', opening[0].length);
+  const closingIndex = findFrontMatterClosingIndex(normalized, opening[0].length);
   if (closingIndex < 0) {
     throw new QOrgMessageValidationError(['YAML Front Matter closing delimiter was not found']);
   }
