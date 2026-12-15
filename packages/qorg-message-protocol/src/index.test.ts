@@ -111,7 +111,7 @@ describe('parseQOrgMessage', () => {
     for (const indicator of ['|-2', '|2-']) {
       const withBlockScalar = normalMessage.replace(
         'references: []',
-        `references: []\\nsummary: ${indicator}\\n  First paragraph\\n  ---\\n  Still part of the summary`,
+        `references: []\nsummary: ${indicator}\n  First paragraph\n  ---\n  Still part of the summary`,
       );
       const parsed = parseQOrgMessage(withBlockScalar, { requireStored: true });
 
