@@ -1,0 +1,44 @@
+name: Test Q-org Message Protocol
+
+on:
+  pull_request:
+    paths:
+      - 'packages/qorg-message-protocol/**'
+      - '.github/workflows/test-qorg-message-protocol.yml'
+      - 'pnpm-workspace.yaml'
+  push:
+    branches:
+      - 'feat/qorg-message-protocol-*'
+    paths:
+      - 'packages/qorg-message-protocol/**'
+      - '.github/workflows/test-qorg-message-protocol.yml'
+      - 'pnpm-workspace.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qorg-message-protocol-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-qorg-message-protocol:
+    name: Test Q-org Message Protocol
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+      - name: Install dependencies
+        run: pnpm install
+      - name: Verify workspace dependency identity
+        run: |
+          node -e "const fs=require('node:fs'); const pkg=process.cwd()+'/packages/qorg-message-protocol'; for (const name of ['zod','vitest']) { const root=fs.realpathSync(require.resolve(name)); const scoped=fs.realpathSync(require.resolve(name,{paths:[pkg]})); if(root!==scoped) throw new Error(name+' resolves to different workspace instances: '+root+' vs '+scoped); console.log(name+' shared realpath: '+root); }"
+          pnpm --filter @lobechat/qorg-message-protocol exec vitest --version
+      - name: Run isolated protocol tests
+        run: pnpm --filter @lobechat/qorg-message-protocol test
+      - name: Type-check protocol package
+        run: pnpm exec tsc --noEmit -p packages/qorg-message-protocol/tsconfig.json
