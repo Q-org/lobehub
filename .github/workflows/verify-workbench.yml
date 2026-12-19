@@ -89,6 +89,7 @@ jobs:
         shell: bash
         run: |
           # A dry run builds and validates the Worker without requiring Cloudflare credentials.
+          set -o pipefail
           node_modules/.bin/wrangler versions upload --dry-run \
             --name lobehub-workbench-preview \
             --config build/server/wrangler.json | tee /tmp/upload.log
