@@ -84,43 +84,61 @@ jobs:
           printf '/*\n  Access-Control-Allow-Origin: *\n' > build/client/_headers
         working-directory: apps/workbench
 
-      - name: Upload preview version and validate worker bundle
+      - name: Validate worker bundle
         if: steps.detect.outputs.should_build == 'true'
-        # Explicit `bash` rather than the default shell, whose lack of pipefail would let a
-        # wrangler failure pass as a green step through the `tee`.
         shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ "$SAME_REPO" = 'true' ]; then
-            set -- --preview-alias "pr${PR}" --tag "${HEAD_SHA::7}" \
-              --message "PR-${PR} ${GITHUB_ACTOR} ${GITHUB_REPOSITORY}@${HEAD_SHA::7} run ${GITHUB_RUN_ID}"
-          else
-            set -- --dry-run
-          fi
-          # Previews go to a sibling `-preview` Worker, never to the production script:
-          # Cloudflare only rolls back to the 100 most recently uploaded versions, and PR
-          # uploads onto the real script would push its deployed versions out of that
-          # window within a day.
-          node_modules/.bin/wrangler versions upload \
+          # A dry run builds and validates the Worker without requiring Cloudflare credentials.
+          set -o pipefail
+          node_modules/.bin/wrangler versions upload --dry-run \
             --name lobehub-workbench-preview \
-            --config build/server/wrangler.json "$@" | tee /tmp/upload.log
+            --config build/server/wrangler.json | tee /tmp/upload.log
           gzip_kib=$(grep -Eo 'gzip: [0-9.]+ KiB' /tmp/upload.log | grep -Eo '[0-9.]+' | head -1)
           echo "worker gzip size: ${gzip_kib} KiB"
           if [ -n "$gzip_kib" ] && [ "$(printf '%.0f' "$gzip_kib")" -gt 8192 ]; then
             echo "::error::worker bundle ${gzip_kib} KiB gzip exceeds the 8 MiB guard (plan limit is 10 MiB)"
             exit 1
           fi
-          if [ "$SAME_REPO" = 'true' ]; then
-            echo "Preview: https://pr${PR}-lobehub-workbench-preview.lobeobjects-tg.workers.dev" >> "$GITHUB_STEP_SUMMARY"
-          fi
         working-directory: apps/workbench
 
-      - name: Comment the preview URL
+      - name: Check Cloudflare preview credentials
+        id: cloudflare
         if: steps.detect.outputs.should_build == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload preview version
+        if: steps.detect.outputs.should_build == 'true' && steps.cloudflare.outputs.available == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # Previews go to a sibling '-preview' Worker, never to the production script.
+          node_modules/.bin/wrangler versions upload \
+            --name lobehub-workbench-preview \
+            --config build/server/wrangler.json \
+            --preview-alias "pr${PR}" --tag "${HEAD_SHA::7}" \
+            --message "PR-${PR} ${GITHUB_ACTOR} ${GITHUB_REPOSITORY}@${HEAD_SHA::7} run ${GITHUB_RUN_ID}"
+          echo "Preview: https://pr${PR}-lobehub-workbench-preview.lobeobjects-tg.workers.dev" >> "$GITHUB_STEP_SUMMARY"
+        working-directory: apps/workbench
+
+      - name: Skip preview upload (Cloudflare credentials unavailable)
+        if: steps.detect.outputs.should_build == 'true' && github.event.pull_request.head.repo.full_name == github.repository && steps.cloudflare.outputs.available != 'true'
+        run: |
+          echo "Cloudflare credentials are not configured; preview upload skipped."
+          echo "### Workbench preview" >> "$GITHUB_STEP_SUMMARY"
+          echo "Preview upload: **Skipped** (Cloudflare credentials are not configured)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment the preview URL
+        if: steps.detect.outputs.should_build == 'true' && steps.cloudflare.outputs.available == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

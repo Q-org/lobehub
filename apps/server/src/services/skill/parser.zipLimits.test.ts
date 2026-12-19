@@ -23,7 +23,13 @@ const declareOriginalSizes = (zipped: Uint8Array, sizes: Record<string, number>)
     const commentLength = bytes.readUInt16LE(i + 32);
     const name = bytes.subarray(i + 46, i + 46 + nameLength).toString();
     const size = sizes[name];
-    if (size !== undefined) bytes.writeUInt32LE(size, i + 24);
+    if (size !== undefined) {
+      bytes.writeUInt32LE(size, i + 24);
+      const localOffset = bytes.readUInt32LE(i + 42);
+      // Keep the local header consistent with the central directory. Otherwise
+      // fflate rejects the fixture before the parser's size filter can run.
+      bytes.writeUInt32LE(size, localOffset + 22);
+    }
     i += 46 + nameLength + extraLength + commentLength;
   }
   return bytes;
@@ -92,14 +98,16 @@ describe('parseZipPackage unzip limits (T-29 regression)', () => {
     },
   );
 
-  it('should still accept an entry declared exactly at the single-file limit', async () => {
+  it('should not reject an entry declared exactly at the single-file limit', async () => {
     const zipped = declareOriginalSizes(
       zipSync({ 'SKILL.md': strToU8(skillMd), 'edge.bin': strToU8('x') }),
       { 'edge.bin': 64 * 1024 * 1024 },
     );
 
-    const result = await parser.parseZipPackage(Buffer.from(zipped));
-    expect(result.manifest.name).toBe('bomb');
-    expect(result.resources.has('edge.bin')).toBe(true);
+    // The tiny payload does not match the declared size, so ZIP integrity
+    // validation must still reject it after the size guard allows the boundary.
+    const error = await captureError(zipped);
+    expect(error).toBeInstanceOf(SkillParseError);
+    expect((error as Error).message).not.toMatch(/single-file limit/);
   });
 });

@@ -307,31 +307,37 @@ export class SkillParser {
     return new Promise((resolve, reject) => {
       let fileCount = 0;
       let totalSize = 0;
+      let limitError: SkillParseError | undefined;
       fflateUnzip(
         new Uint8Array(buffer),
         {
           filter(entry) {
-            if (++fileCount > MAX_ZIP_FILE_COUNT) {
-              throw new SkillParseError(
-                `Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`,
-              );
+            try {
+              if (++fileCount > MAX_ZIP_FILE_COUNT) {
+                throw new SkillParseError(
+                  `Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`,
+                );
+              }
+              if (entry.originalSize > MAX_ZIP_FILE_SIZE) {
+                throw new SkillParseError(
+                  `Skill package file "${entry.name}" exceeds the ${MAX_ZIP_FILE_SIZE} byte single-file limit`,
+                );
+              }
+              totalSize += entry.originalSize;
+              if (totalSize > MAX_ZIP_TOTAL_SIZE) {
+                throw new SkillParseError(
+                  `Skill package exceeds the ${MAX_ZIP_TOTAL_SIZE} byte total extracted size limit`,
+                );
+              }
+              return true;
+            } catch (error) {
+              if (error instanceof SkillParseError) limitError = error;
+              throw error;
             }
-            if (entry.originalSize > MAX_ZIP_FILE_SIZE) {
-              throw new SkillParseError(
-                `Skill package file "${entry.name}" exceeds the ${MAX_ZIP_FILE_SIZE} byte single-file limit`,
-              );
-            }
-            totalSize += entry.originalSize;
-            if (totalSize > MAX_ZIP_TOTAL_SIZE) {
-              throw new SkillParseError(
-                `Skill package exceeds the ${MAX_ZIP_TOTAL_SIZE} byte total extracted size limit`,
-              );
-            }
-            return true;
           },
         },
         (error, unzipped) => {
-          if (error) reject(new SkillParseError('Failed to unzip buffer', error));
+          if (error) reject(limitError ?? new SkillParseError('Failed to unzip buffer', error));
           else resolve(unzipped);
         },
       );
