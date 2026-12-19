@@ -169,8 +169,11 @@ const readPayload = (
   const offset = entry.localOffset;
   requireRange(offset, 30, directoryOffset);
   if (view.getUint32(offset, true) !== LOCAL_HEADER) invalid('invalid local file header');
+  const localFlags = view.getUint16(offset + 6, true);
+  // Streaming ZIP writers may set the data-descriptor bit in only one header.
+  // The descriptor is still validated below; all other flag bits must agree.
   if (
-    view.getUint16(offset + 6, true) !== entry.flags ||
+    (localFlags & ~8) !== (entry.flags & ~8) ||
     view.getUint16(offset + 8, true) !== entry.method
   ) {
     invalid('local and central file headers disagree');
@@ -196,7 +199,7 @@ const readPayload = (
       invalid('local and central entry sizes or checksum disagree');
     }
   }
-  if (entry.flags & 8) {
+  if ((entry.flags | localFlags) & 8) {
     requireRange(end, 12, directoryOffset);
     // The signature is optional, and a signature-free CRC can itself equal it.
     const hasSignature =
