@@ -37,6 +37,8 @@ const replaceExpandedSize = (bytes: Uint8Array, index: number, size: number) => 
   const view = viewOf(bytes);
   const central = directoryEntries(bytes)[index];
   const local = view.getUint32(central + 42, true);
+  // Keep both headers internally consistent so the parser reaches its
+  // declared-size guard instead of rejecting the fixture as a malformed ZIP.
   view.setUint32(central + 24, size, true);
   view.setUint32(local + 22, size, true);
 };
@@ -288,9 +290,20 @@ describe('readDatasetPackageArchive', () => {
   });
 
   it('rejects ZIP64 metadata', () => {
+    // Build a valid extra field first, then change its identifier to ZIP64.
+    // fflate rejects malformed ZIP64 fixtures while creating them, before
+    // our archive reader gets a chance to inspect the metadata.
     const bytes = zipSync({
-      'dataset.json': [manifestBytes, { extra: { 1: new Uint8Array(16) } }],
+      'dataset.json': [manifestBytes, { extra: { 0x5455: new Uint8Array(5) } }],
     });
+    const view = viewOf(bytes);
+    const central = directoryEntries(bytes)[0];
+    const local = view.getUint32(central + 42, true);
+    const centralNameLength = view.getUint16(central + 28, true);
+    const localNameLength = view.getUint16(local + 26, true);
+    view.setUint16(central + 46 + centralNameLength, 1, true);
+    view.setUint16(local + 30 + localNameLength, 1, true);
+
     expect(() => readDatasetPackageArchive(bytes)).toThrow('ZIP64');
   });
 
