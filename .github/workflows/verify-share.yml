@@ -158,6 +158,13 @@ jobs:
           else
             set -- --dry-run
           fi
+          # Wrangler resolves account_id from the config file before CLOUDFLARE_ACCOUNT_ID, so
+          # the upstream account pinned in apps/share/wrangler.jsonc would still win and the
+          # upload would fail with `Authentication error [code: 10000]`. Rewrite the account in
+          # the built config when the caller supplied one.
+          if [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            node -e 'const fs=require("fs");const p="build/server/wrangler.json";const c=JSON.parse(fs.readFileSync(p,"utf8"));c.account_id=process.env.CLOUDFLARE_ACCOUNT_ID;delete c.configPath;fs.writeFileSync(p,JSON.stringify(c,null,2));console.log("wrangler config account_id overridden");'
+          fi
           # Previews go to a sibling `-preview` Worker, never to the production script:
           # Cloudflare only rolls back to the 100 most recently uploaded versions, and PR
           # uploads onto the real script would push its deployed versions out of that
