@@ -115,7 +115,10 @@ jobs:
           # own workers.dev origin, the way production serves them from the CDN — never
           # same-origin, because the gateway routes /assets to the landing target.
           NODE_ENV: production
-          VITE_CDN_BASE: https://pr${{ github.event.pull_request.number }}-lobehub-share-preview.lobeobjects-tg.workers.dev/
+          # `lobeobjects-tg.workers.dev` is the upstream account's workers.dev subdomain; a
+          # different account must override it with the `CLOUDFLARE_PREVIEW_DOMAIN` variable,
+          # otherwise the preview would load its assets from an origin it does not serve.
+          VITE_CDN_BASE: https://pr${{ github.event.pull_request.number }}-lobehub-share-preview.${{ vars.CLOUDFLARE_PREVIEW_DOMAIN || 'lobeobjects-tg.workers.dev' }}/
         # `build:share` is the overlay repo's own build entry (tsconfig project,
         # SSR stub list) — invoking it keeps that knowledge over there.
         run: |
@@ -149,6 +152,7 @@ jobs:
           # Overrides the account_id pinned in apps/share/wrangler.jsonc so a fork can
           # upload the preview Worker into its own account.
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_DOMAIN: ${{ vars.CLOUDFLARE_PREVIEW_DOMAIN || 'lobeobjects-tg.workers.dev' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
         run: |
@@ -169,9 +173,26 @@ jobs:
           # Cloudflare only rolls back to the 100 most recently uploaded versions, and PR
           # uploads onto the real script would push its deployed versions out of that
           # window within a day.
-          node_modules/.bin/wrangler versions upload \
-            --name lobehub-share-preview \
-            --config build/server/wrangler.json "$@" | tee /tmp/upload.log
+          upload() {
+            node_modules/.bin/wrangler versions upload \
+              --name lobehub-share-preview \
+              --config build/server/wrangler.json "$@" 2>&1 | tee /tmp/upload.log
+          }
+          if ! upload "$@"; then
+            # `versions upload` only adds a version to an existing script, so an account that
+            # has never deployed this preview Worker fails with "You cannot upload a new
+            # version of a Worker that does not yet exist". Bootstrap it once with a plain
+            # deploy of the same preview name, then retry the version upload.
+            if grep -q 'does not yet exist' /tmp/upload.log; then
+              echo "Preview Worker is missing; bootstrapping it with a first deploy"
+              node_modules/.bin/wrangler deploy \
+                --name lobehub-share-preview \
+                --config build/server/wrangler.json
+              upload "$@"
+            else
+              exit 1
+            fi
+          fi
           gzip_kib=$(grep -Eo 'gzip: [0-9.]+ KiB' /tmp/upload.log | grep -Eo '[0-9.]+' | head -1)
           echo "worker gzip size: ${gzip_kib} KiB"
           if [ -n "$gzip_kib" ] && [ "$(printf '%.0f' "$gzip_kib")" -gt 8192 ]; then
@@ -179,7 +200,7 @@ jobs:
             exit 1
           fi
           if [ "$SAME_REPO" = 'true' ]; then
-            echo "Preview: https://pr${PR}-lobehub-share-preview.lobeobjects-tg.workers.dev" >> "$GITHUB_STEP_SUMMARY"
+            echo "Preview: https://pr${PR}-lobehub-share-preview.${PREVIEW_DOMAIN}" >> "$GITHUB_STEP_SUMMARY"
           fi
         working-directory: apps/share
 
@@ -190,6 +211,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          PREVIEW_DOMAIN: ${{ vars.CLOUDFLARE_PREVIEW_DOMAIN || 'lobeobjects-tg.workers.dev' }}
         run: |
           # Matched on a marker rather than `gh pr comment --edit-last`, which edits the
           # last comment by this actor — and other workflows in this repo comment as the
@@ -203,7 +225,7 @@ jobs:
           body="${marker}
           ### Share preview
 
-          <https://pr${PR}-lobehub-share-preview.lobeobjects-tg.workers.dev>
+          <https://pr${PR}-lobehub-share-preview.${PREVIEW_DOMAIN}>
 
           A version, not a deployment: it takes no production traffic. ${build_note}"
           id=$(gh api "repos/${REPO}/issues/${PR}/comments" --paginate \
