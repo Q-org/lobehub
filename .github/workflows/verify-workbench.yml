@@ -75,9 +75,12 @@ jobs:
           # fork PRs, which have no secrets to upload with and only run the size guard.
           NODE_ENV: production
           NODE_OPTIONS: --max-old-space-size=8192
+          # `lobeobjects-tg.workers.dev` is the upstream account's workers.dev subdomain; a
+          # different account must override it with the `CLOUDFLARE_PREVIEW_DOMAIN` variable,
+          # otherwise the preview would load its assets from an origin it does not serve.
           VITE_CDN_BASE: >-
             ${{ github.event.pull_request.head.repo.full_name == github.repository
-            && format('https://pr{0}-lobehub-workbench-preview.lobeobjects-tg.workers.dev/', github.event.pull_request.number)
+            && format('https://pr{0}-lobehub-workbench-preview.{1}/', github.event.pull_request.number, vars.CLOUDFLARE_PREVIEW_DOMAIN || 'lobeobjects-tg.workers.dev')
             || '' }}
         run: |
           bun run build:rr
@@ -94,6 +97,7 @@ jobs:
           # Overrides the account_id pinned in apps/workbench/wrangler.jsonc so a fork can
           # upload the preview Worker into its own account.
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_DOMAIN: ${{ vars.CLOUDFLARE_PREVIEW_DOMAIN || 'lobeobjects-tg.workers.dev' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
           PR: ${{ github.event.pull_request.number }}
@@ -115,9 +119,26 @@ jobs:
           # Cloudflare only rolls back to the 100 most recently uploaded versions, and PR
           # uploads onto the real script would push its deployed versions out of that
           # window within a day.
-          node_modules/.bin/wrangler versions upload \
-            --name lobehub-workbench-preview \
-            --config build/server/wrangler.json "$@" | tee /tmp/upload.log
+          upload() {
+            node_modules/.bin/wrangler versions upload \
+              --name lobehub-workbench-preview \
+              --config build/server/wrangler.json "$@" 2>&1 | tee /tmp/upload.log
+          }
+          if ! upload "$@"; then
+            # `versions upload` only adds a version to an existing script, so an account that
+            # has never deployed this preview Worker fails with "You cannot upload a new
+            # version of a Worker that does not yet exist". Bootstrap it once with a plain
+            # deploy of the same preview name, then retry the version upload.
+            if grep -q 'does not yet exist' /tmp/upload.log; then
+              echo "Preview Worker is missing; bootstrapping it with a first deploy"
+              node_modules/.bin/wrangler deploy \
+                --name lobehub-workbench-preview \
+                --config build/server/wrangler.json
+              upload "$@"
+            else
+              exit 1
+            fi
+          fi
           gzip_kib=$(grep -Eo 'gzip: [0-9.]+ KiB' /tmp/upload.log | grep -Eo '[0-9.]+' | head -1)
           echo "worker gzip size: ${gzip_kib} KiB"
           if [ -n "$gzip_kib" ] && [ "$(printf '%.0f' "$gzip_kib")" -gt 8192 ]; then
@@ -125,7 +146,7 @@ jobs:
             exit 1
           fi
           if [ "$SAME_REPO" = 'true' ]; then
-            echo "Preview: https://pr${PR}-lobehub-workbench-preview.lobeobjects-tg.workers.dev" >> "$GITHUB_STEP_SUMMARY"
+            echo "Preview: https://pr${PR}-lobehub-workbench-preview.${PREVIEW_DOMAIN}" >> "$GITHUB_STEP_SUMMARY"
           fi
         working-directory: apps/workbench
 
@@ -136,6 +157,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          PREVIEW_DOMAIN: ${{ vars.CLOUDFLARE_PREVIEW_DOMAIN || 'lobeobjects-tg.workers.dev' }}
         run: |
           # Matched on a marker rather than `gh pr comment --edit-last`, which edits the
           # last comment by this actor — and other workflows in this repo comment as the
@@ -144,7 +166,7 @@ jobs:
           body="${marker}
           ### Workbench preview
 
-          <https://pr${PR}-lobehub-workbench-preview.lobeobjects-tg.workers.dev>
+          <https://pr${PR}-lobehub-workbench-preview.${PREVIEW_DOMAIN}>
 
           A version, not a deployment: it takes no production traffic. Assets are served
           from that same origin, so the page also renders through the gateway — point
