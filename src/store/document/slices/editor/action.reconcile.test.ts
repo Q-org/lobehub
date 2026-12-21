@@ -627,12 +627,22 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
           id: 'doc-1',
           updatedAt: '2026-01-03T00:00:00.000Z',
         });
+      const savedEditorData = {
+        root: { children: [{ children: [], type: 'paragraph' }], type: 'root' },
+      };
+      vi.mocked(documentService.getDocumentById).mockResolvedValue({
+        content: '# Test',
+        editorData: savedEditorData,
+        id: 'doc-1',
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      } as any);
 
       act(() => {
         result.current.initDocumentWithEditor({
           content: '# Test',
           documentId: 'doc-1',
           editor: createValidMockEditor() as any,
+          editorData: savedEditorData,
           sourceType: 'page',
           updatedAt: new Date('2025-12-31T00:00:00.000Z'),
         });
