@@ -23,7 +23,14 @@ const declareOriginalSizes = (zipped: Uint8Array, sizes: Record<string, number>)
     const commentLength = bytes.readUInt16LE(i + 32);
     const name = bytes.subarray(i + 46, i + 46 + nameLength).toString();
     const size = sizes[name];
-    if (size !== undefined) bytes.writeUInt32LE(size, i + 24);
+    if (size !== undefined) {
+      bytes.writeUInt32LE(size, i + 24);
+      const localOffset = bytes.readUInt32LE(i + 42);
+      if (bytes.readUInt32LE(localOffset) !== 0x04_03_4b_50) {
+        throw new Error(`Invalid local ZIP header for ${name}`);
+      }
+      bytes.writeUInt32LE(size, localOffset + 22);
+    }
     i += 46 + nameLength + extraLength + commentLength;
   }
   return bytes;
