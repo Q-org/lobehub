@@ -307,23 +307,26 @@ export class SkillParser {
     return new Promise((resolve, reject) => {
       let fileCount = 0;
       let totalSize = 0;
+      let limitError: SkillParseError | undefined;
       fflateUnzip(
         new Uint8Array(buffer),
         {
           filter(entry) {
+            const fail = (message: string) => {
+              limitError = new SkillParseError(message);
+              throw limitError;
+            };
             if (++fileCount > MAX_ZIP_FILE_COUNT) {
-              throw new SkillParseError(
-                `Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`,
-              );
+              return fail(`Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`);
             }
             if (entry.originalSize > MAX_ZIP_FILE_SIZE) {
-              throw new SkillParseError(
+              return fail(
                 `Skill package file "${entry.name}" exceeds the ${MAX_ZIP_FILE_SIZE} byte single-file limit`,
               );
             }
             totalSize += entry.originalSize;
             if (totalSize > MAX_ZIP_TOTAL_SIZE) {
-              throw new SkillParseError(
+              return fail(
                 `Skill package exceeds the ${MAX_ZIP_TOTAL_SIZE} byte total extracted size limit`,
               );
             }
@@ -331,7 +334,8 @@ export class SkillParser {
           },
         },
         (error, unzipped) => {
-          if (error) reject(new SkillParseError('Failed to unzip buffer', error));
+          if (limitError) reject(limitError);
+          else if (error) reject(new SkillParseError('Failed to unzip buffer', error));
           else resolve(unzipped);
         },
       );
