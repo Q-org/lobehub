@@ -664,7 +664,8 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
       });
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(5000);
+        // Allow the re-armed debounce to elapse after the conflict retry settles.
+        await vi.advanceTimersByTimeAsync(10_000);
       });
       expect(documentService.updateDocument).toHaveBeenCalledTimes(3);
       expect(result.current.documents['doc-1']).toMatchObject({
