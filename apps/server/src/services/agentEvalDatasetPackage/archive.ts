@@ -190,10 +190,15 @@ const readPayload = (
   requireRange(start, entry.compressedSize, directoryOffset);
   let end = start + entry.compressedSize;
   const expected = [entry.crc, entry.compressedSize, entry.originalSize];
-  for (let i = 0; i < expected.length; i++) {
-    const actual = view.getUint32(offset + 14 + i * 4, true);
-    if (actual !== expected[i] && (!(entry.flags & 8) || actual !== 0)) {
-      invalid('local and central entry sizes or checksum disagree');
+  // With general-purpose bit 3 set, the CRC and sizes are carried by the
+  // data descriptor after the compressed payload. Streaming writers may leave
+  // placeholders in the local header, so the central directory + descriptor
+  // are authoritative for these three values.
+  if (!(entry.flags & 8)) {
+    for (let i = 0; i < expected.length; i++) {
+      if (view.getUint32(offset + 14 + i * 4, true) !== expected[i]) {
+        invalid('local and central entry sizes or checksum disagree');
+      }
     }
   }
   if (entry.flags & 8) {
