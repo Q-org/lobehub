@@ -45,6 +45,8 @@ const createValidMockEditor = () => ({
 
 describe('DocumentStore - Editor Actions (reconcile)', () => {
   beforeEach(() => {
+    // A failed assertion must not leak fake timers into the next test.
+    vi.useRealTimers();
     vi.mocked(documentService.updateDocument).mockReset().mockResolvedValue({
       historyAppended: false,
       id: 'doc-1',
