@@ -700,11 +700,14 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
         });
 
         let save!: Promise<unknown>;
-        await act(async () => {
+        act(() => {
           save = result.current
             .performSave('doc-1', undefined, { saveSource: 'manual' })
             .catch(() => undefined);
         });
+        // Wait until the conflict handler has started its remote read. Awaiting
+        // save inside act here would deadlock on the resolver below.
+        await waitFor(() => expect(resolveFetch).toBeTypeOf('function'));
 
         // The account / workspace switches while the reconciliation read is in flight.
         scopeSpy.mockReturnValue(nextScope);
