@@ -641,7 +641,12 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
         result.current.initDocumentWithEditor({
           content: '# Test',
           documentId: 'doc-1',
-          editor: createValidMockEditor() as any,
+          editor: {
+            getDocument: vi.fn((type: string) =>
+              type === 'markdown' ? '# Local draft' : type === 'json' ? savedEditorData : null,
+            ),
+            setDocument: vi.fn(),
+          } as any,
           editorData: savedEditorData,
           sourceType: 'page',
           updatedAt: new Date('2025-12-31T00:00:00.000Z'),
