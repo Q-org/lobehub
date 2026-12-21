@@ -100,9 +100,9 @@ describe('parseZipPackage unzip limits (T-29 regression)', () => {
   );
 
   it('should still accept an entry declared exactly at the single-file limit', async () => {
-    const zipped = declareOriginalSizes(
-      zipSync({ 'SKILL.md': strToU8(skillMd), 'edge.bin': strToU8('x') }),
-      { 'edge.bin': 64 * 1024 * 1024 },
+    const zipped = zipSync(
+      { 'SKILL.md': strToU8(skillMd), 'edge.bin': new Uint8Array(64 * 1024 * 1024) },
+      { level: 0 },
     );
 
     const result = await parser.parseZipPackage(Buffer.from(zipped));
