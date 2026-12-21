@@ -169,12 +169,16 @@ const readPayload = (
   const offset = entry.localOffset;
   requireRange(offset, 30, directoryOffset);
   if (view.getUint32(offset, true) !== LOCAL_HEADER) invalid('invalid local file header');
+  const localFlags = view.getUint16(offset + 6, true);
   if (
-    (view.getUint16(offset + 6, true) & ~(0x0800 | 0x0008)) !== (entry.flags & ~(0x0800 | 0x0008)) ||
+    (localFlags & ~(0x0800 | 0x0008)) !== (entry.flags & ~(0x0800 | 0x0008)) ||
     view.getUint16(offset + 8, true) !== entry.method
   ) {
     invalid('local and central file headers disagree');
   }
+  // Some streaming encoders set bit 3 only in the local header. Treat it as
+  // authoritative if either header advertises the following data descriptor.
+  const hasDataDescriptor = Boolean((localFlags | entry.flags) & 0x0008);
   const nameLength = view.getUint16(offset + 26, true);
   const extraLength = view.getUint16(offset + 28, true);
   requireRange(offset + 30, nameLength + extraLength, directoryOffset);
@@ -194,14 +198,14 @@ const readPayload = (
   // data descriptor after the compressed payload. Streaming writers may leave
   // placeholders in the local header, so the central directory + descriptor
   // are authoritative for these three values.
-  if (!(entry.flags & 8)) {
+  if (!hasDataDescriptor) {
     for (let i = 0; i < expected.length; i++) {
       if (view.getUint32(offset + 14 + i * 4, true) !== expected[i]) {
         invalid('local and central entry sizes or checksum disagree');
       }
     }
   }
-  if (entry.flags & 8) {
+  if (hasDataDescriptor) {
     requireRange(end, 12, directoryOffset);
     // The signature is optional, and a signature-free CRC can itself equal it.
     const hasSignature =
