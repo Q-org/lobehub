@@ -170,7 +170,7 @@ const readPayload = (
   requireRange(offset, 30, directoryOffset);
   if (view.getUint32(offset, true) !== LOCAL_HEADER) invalid('invalid local file header');
   if (
-    view.getUint16(offset + 6, true) !== entry.flags ||
+    (view.getUint16(offset + 6, true) & ~0x0800) !== (entry.flags & ~0x0800) ||
     view.getUint16(offset + 8, true) !== entry.method
   ) {
     invalid('local and central file headers disagree');
