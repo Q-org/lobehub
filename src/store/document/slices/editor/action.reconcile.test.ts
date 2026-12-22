@@ -45,6 +45,8 @@ const createValidMockEditor = () => ({
 
 describe('DocumentStore - Editor Actions (reconcile)', () => {
   beforeEach(() => {
+    // A failed assertion must not leak fake timers into the next test.
+    vi.useRealTimers();
     vi.mocked(documentService.updateDocument).mockReset().mockResolvedValue({
       historyAppended: false,
       id: 'doc-1',
@@ -625,12 +627,27 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
           id: 'doc-1',
           updatedAt: '2026-01-03T00:00:00.000Z',
         });
+      const savedEditorData = {
+        root: { children: [{ children: [], type: 'paragraph' }], type: 'root' },
+      };
+      vi.mocked(documentService.getDocumentById).mockResolvedValue({
+        content: '# Test',
+        editorData: savedEditorData,
+        id: 'doc-1',
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      } as any);
 
       act(() => {
         result.current.initDocumentWithEditor({
           content: '# Test',
           documentId: 'doc-1',
-          editor: createValidMockEditor() as any,
+          editor: {
+            getDocument: vi.fn((type: string) =>
+              type === 'markdown' ? '# Local draft' : type === 'json' ? savedEditorData : null,
+            ),
+            setDocument: vi.fn(),
+          } as any,
+          editorData: savedEditorData,
           sourceType: 'page',
           updatedAt: new Date('2025-12-31T00:00:00.000Z'),
         });
@@ -647,7 +664,8 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
       });
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(5000);
+        // Allow the re-armed debounce to elapse after the conflict retry settles.
+        await vi.advanceTimersByTimeAsync(10_000);
       });
       expect(documentService.updateDocument).toHaveBeenCalledTimes(3);
       expect(result.current.documents['doc-1']).toMatchObject({
@@ -700,11 +718,14 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
         });
 
         let save!: Promise<unknown>;
-        await act(async () => {
+        act(() => {
           save = result.current
             .performSave('doc-1', undefined, { saveSource: 'manual' })
             .catch(() => undefined);
         });
+        // Wait until the conflict handler has started its remote read. Awaiting
+        // save inside act here would deadlock on the resolver below.
+        await waitFor(() => expect(resolveFetch).toBeTypeOf('function'));
 
         // The account / workspace switches while the reconciliation read is in flight.
         scopeSpy.mockReturnValue(nextScope);
