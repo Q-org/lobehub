@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+
 
 import type {
   CanvasRuntimeBundle,
@@ -11,7 +11,7 @@ import { build, type ESTree, parseAst, type Plugin, type ResolvedConfig, Visitor
 
 const virtualId = 'virtual:canvas-runtime';
 const resolvedId = `\0${virtualId}`;
-const runtimeRoot = fileURLToPath(new URL('../../packages/canvas-runtime/', import.meta.url));
+const runtimeRoot = path.resolve(process.cwd(), 'packages/canvas-runtime');
 
 export const canvasRuntimeEntries = {
   runtime: path.join(runtimeRoot, 'src/index.tsx'),
