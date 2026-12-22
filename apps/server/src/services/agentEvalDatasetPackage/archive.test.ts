@@ -287,10 +287,13 @@ describe('readDatasetPackageArchive', () => {
     expect(() => readDatasetPackageArchive(zipSync(files))).toThrow('between 1 and 50 entries');
   });
 
-  it('rejects ZIP64 metadata', () => {
-    const bytes = zipSync({
-      'dataset.json': [manifestBytes, { extra: { 1: new Uint8Array(16) } }],
-    });
+  it('rejects ZIP64 entry size sentinels', () => {
+    const bytes = archive();
+    const central = directoryEntries(bytes)[0];
+    // ZIP64 replaces the 32-bit size field with a sentinel and stores the
+    // actual value in the ZIP64 extra field. The parser rejects the sentinel
+    // before attempting to interpret the unsupported ZIP64 payload.
+    viewOf(bytes).setUint32(central + 24, 0xffff_ffff, true);
     expect(() => readDatasetPackageArchive(bytes)).toThrow('ZIP64');
   });
 
