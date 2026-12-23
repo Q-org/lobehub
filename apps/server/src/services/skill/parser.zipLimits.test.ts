@@ -36,6 +36,41 @@ const declareOriginalSizes = (zipped: Uint8Array, sizes: Record<string, number>)
   return bytes;
 };
 
+
+const zipDirectory = (bytes: Buffer) => {
+  for (let offset = bytes.length - 22; offset >= Math.max(0, bytes.length - 65_557); offset--) {
+    if (
+      bytes.readUInt32LE(offset) === 0x06_05_4b50 &&
+      offset + 22 + bytes.readUInt16LE(offset + 20) === bytes.length
+    ) {
+      return { endRecord: offset, directoryOffset: bytes.readUInt32LE(offset + 16) };
+    }
+  }
+  throw new Error('Missing ZIP end record');
+};
+
+const firstCentralEntry = (bytes: Buffer) => {
+  const { directoryOffset } = zipDirectory(bytes);
+  if (bytes.readUInt32LE(directoryOffset) !== 0x02_01_4b50) {
+    throw new Error('Missing ZIP central directory entry');
+  }
+  return directoryOffset;
+};
+
+const addZip64ExtraField = (input: Uint8Array): Buffer => {
+  const bytes = Buffer.from(input);
+  const central = firstCentralEntry(bytes);
+  const nameLength = bytes.readUInt16LE(central + 28);
+  const extraLength = bytes.readUInt16LE(central + 30);
+  const insertAt = central + 46 + nameLength + extraLength;
+  const field = Buffer.from([0x01, 0x00, 0x00, 0x00]);
+  const result = Buffer.concat([bytes.subarray(0, insertAt), field, bytes.subarray(insertAt)]);
+  result.writeUInt16LE(extraLength + field.length, central + 30);
+  const { endRecord } = zipDirectory(result);
+  result.writeUInt32LE(result.readUInt32LE(endRecord + 12) + field.length, endRecord + 12);
+  return result;
+};
+
 // Regression tests for T-29: unzipBuffer used to decompress with no limits, so
 // a tiny ZIP could declare huge entries and inflate into gigabytes inside a
 // shared serverless process (zip bomb / memory DoS). fflate bounds each
@@ -109,4 +144,50 @@ describe('parseZipPackage unzip limits (T-29 regression)', () => {
     expect(result.manifest.name).toBe('bomb');
     expect(result.resources.has('edge.bin')).toBe(true);
   });
+
+  it('rejects ZIPs that declare a non-zero disk number', async () => {
+    const zipped = Buffer.from(zipSync({ 'SKILL.md': strToU8(skillMd) }));
+    const { endRecord } = zipDirectory(zipped);
+    zipped.writeUInt16LE(1, endRecord + 4);
+    const error = await captureError(zipped);
+    expect(error).toBeInstanceOf(SkillParseError);
+    expect((error as Error).message).toMatch(/multi-disk/);
+  });
+
+  it('rejects inconsistent per-disk and total entry counts', async () => {
+    const zipped = Buffer.from(zipSync({ 'SKILL.md': strToU8(skillMd) }));
+    const { endRecord } = zipDirectory(zipped);
+    zipped.writeUInt16LE(0, endRecord + 4);
+    zipped.writeUInt16LE(0, endRecord + 6);
+    zipped.writeUInt16LE(0, endRecord + 8);
+    const error = await captureError(zipped);
+    expect(error).toBeInstanceOf(SkillParseError);
+    expect((error as Error).message).toMatch(/multi-disk/);
+  });
+
+  it('rejects a central-directory entry assigned to another disk', async () => {
+    const zipped = Buffer.from(zipSync({ 'SKILL.md': strToU8(skillMd) }));
+    zipped.writeUInt16LE(1, firstCentralEntry(zipped) + 34);
+    const error = await captureError(zipped);
+    expect(error).toBeInstanceOf(SkillParseError);
+    expect((error as Error).message).toMatch(/multi-disk/);
+  });
+
+  it('rejects ZIP64 compressed-size and local-header-offset sentinels', async () => {
+    for (const fieldOffset of [20, 42]) {
+      const zipped = Buffer.from(zipSync({ 'SKILL.md': strToU8(skillMd) }));
+      zipped.writeUInt32LE(0xffff_ffff, firstCentralEntry(zipped) + fieldOffset);
+      const error = await captureError(zipped);
+      expect(error).toBeInstanceOf(SkillParseError);
+      expect((error as Error).message).toMatch(/ZIP64/);
+    }
+  });
+
+  it('rejects a ZIP64 extra field even when 32-bit sizes are present', async () => {
+    const zipped = addZip64ExtraField(zipSync({ 'SKILL.md': strToU8(skillMd) }));
+    const error = await captureError(zipped);
+    expect(error).toBeInstanceOf(SkillParseError);
+    expect((error as Error).message).toMatch(/ZIP64/);
+  });
+
 });
