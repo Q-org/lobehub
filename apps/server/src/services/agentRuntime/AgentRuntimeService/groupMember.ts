@@ -95,23 +95,24 @@ export async function loadGroupMemberBridge(
 export async function countFulfilledMemberAnchors(
   deps: GroupMemberDeps,
   groupToolMessageId: string,
-): Promise<number> {
+): Promise<{ failed: number; fulfilled: number }> {
   const children = await deps.serverDB.query.messages.findMany({
     where: (m, { and, eq }) => and(eq(m.parentId, groupToolMessageId), eq(m.role, 'tool')),
   });
   let fulfilled = 0;
+  let failed = 0;
   for (const child of children) {
-    if (child.content && child.content.length > 0) {
-      fulfilled += 1;
-      continue;
-    }
     const plugin = await deps.serverDB.query.messagePlugins.findFirst({
       where: (mp, { eq }) => eq(mp.id, child.id),
     });
     const pluginState = plugin?.state as { status?: string } | null;
-    if (pluginState?.status === 'completed' || pluginState?.status === 'error') fulfilled += 1;
+    const hasContent = Boolean(child.content && child.content.length > 0);
+    const isTerminal = pluginState?.status === 'completed' || pluginState?.status === 'error';
+
+    if (hasContent || isTerminal) fulfilled += 1;
+    if (pluginState?.status === 'error') failed += 1;
   }
-  return fulfilled;
+  return { failed, fulfilled };
 }
 
 /**
@@ -291,7 +292,7 @@ export async function completeGroupMemberBarrier(
   // 2. K=N member barrier (multi-member actions only — single-member actions
   //    use the group tool call itself as the anchor, already backfilled above).
   if (expectedMembers > 1 && anchorMessageId !== groupToolMessageId) {
-    const fulfilled = await deps.countFulfilledMemberAnchors(groupToolMessageId);
+    const { failed, fulfilled } = await deps.countFulfilledMemberAnchors(groupToolMessageId);
     if (fulfilled < expectedMembers) {
       log(
         '[%s] group-member barrier %d/%d, holding parent %s',
@@ -309,16 +310,23 @@ export async function completeGroupMemberBarrier(
       return false;
     }
 
-    // All members done — backfill the group tool call so the parked op's
-    // single-tool barrier ([groupTool]) passes. Idempotent across racing
-    // last-committers; the resume/finish CAS guarantees one transition.
+    // All members reached a terminal state — backfill the group tool call so
+    // the parked op's single-tool barrier ([groupTool]) passes. Completion of
+    // the barrier is distinct from success of every member.
+    const succeeded = fulfilled - failed;
+    const allSucceeded = failed === 0;
     const { result: groupResult, blocked: groupBlocked } = await deps.controlCompletedToolResult({
       operationId: parentOperationId,
       toolMessageId: groupToolMessageId,
       result: {
-        content: `All ${expectedMembers} agent members completed.`,
-        state: { expectedMembers, status: 'completed' },
-        success: true,
+        content: `All ${expectedMembers} agent members reached a terminal state (${succeeded} succeeded, ${failed} failed).`,
+        state: {
+          expectedMembers,
+          failedMembers: failed,
+          status: allSucceeded ? 'completed' : 'error',
+          succeededMembers: succeeded,
+        },
+        success: allSucceeded,
       },
     });
     const groupBackfill = await deps.messageModel.updateToolMessage(groupToolMessageId, {
