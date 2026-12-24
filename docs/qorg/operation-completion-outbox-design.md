@@ -227,3 +227,29 @@ Verified source files:
 - `packages/database/src/schemas/apiKey.ts`
 
 No schema, credential storage, or production webhook handler is added by this audit. Source inspection only; no tests, typecheck, or build were run.
+
+### 6.5 Connector and Agent Account credential reuse audit (2026-12-24)
+
+The repository has narrower encrypted credential models than the personal User Key Vault. They are materially better reuse candidates, but their domain and authorization contracts must remain intact.
+
+- `packages/database/src/schemas/connector.ts` stores encrypted MCP connector credentials in `user_connectors.credentials`. The row is bound to `userId`, optional `workspaceId`, optional `agentId`, connector identity, status, and visibility. The schema documents AES-GCM encryption through `KeyVaultsGateKeeper`; `tokenExpiresAt` is separately indexed for background OAuth refresh.
+- `apps/server/src/routers/lambda/connector/procedures.ts` constructs `ConnectorModel` and `ConnectorLinkModel` with the authenticated user, current workspace, and a server-configured `KeyVaultsGateKeeper`. This is a request-scoped adapter, not evidence of a worker-scoped principal or a durable authorization contract.
+- `packages/database/src/models/connectorScope.ts` defines management access and runtime access separately. Management access uses workspace visibility (shared rows are visible to workspace members; private rows remain with their creator). Runtime access is stricter: private connector credentials are available only to the owner's private agent in its own direct, non-shared topic; shared conversations and share/channel/bot transcripts do not inherit those credentials. An Outbox worker must not replace these rules with a simple workspace ID check.
+- `packages/database/src/models/connectorLink.ts` stores multiple OAuth accounts encrypted together in the connector row. `listByConnectorIds(ids)` scopes rows using the model's user/workspace context, decrypts the connector's stored account collection, and returns decrypted link credentials. `findById(connectorId, linkId)` selects a link from that collection; link IDs are unique only within a connector. This API is therefore not a narrow one-secret read: using it in a worker can decrypt every OAuth account attached to the selected connector. It also returns live token material and must not be serialized into completion/effect payloads or exposed to models/client responses.
+- `packages/database/src/models/connector.ts` provides scoped connector lookups and decrypts connector rows through the injected gatekeeper. It supports both static connector credentials and OAuth-backed rows. Credential reads must preserve the connector's owner/workspace/agent resolution and the existing OAuth refresh serialization; bypassing those rules risks using a stale, revoked, or wrong-account token.
+- `packages/database/src/models/agentAccount.ts` is a more explicit narrow-read pattern: `getCredential(id)` selects only the requested account's encrypted credential and applies `buildWorkspaceWhere` plus `agentUsableBy` for owner/workspace/agent visibility. List/detail views omit the ciphertext entirely. `revoke()` purges the credential by default. However, the method is an agent identity-asset API (mail, wallet, service login), not a generic webhook-secret API; it is constructed with a user/workspace principal and an injected gatekeeper. Also, `revoke({ purgeCredential: false })` is supported and `getCredential()` itself does not add a revoked-status predicate, so callers cannot treat the ID lookup alone as proof that an account is live.
+
+**Decision:** do not make arbitrary webhook delivery consume Connector OAuth tokens or Agent Account credentials. Connector's multi-account decrypt API is broader than the desired least-privilege read, and its runtime scope includes topic/agent visibility semantics that a background worker must deliberately preserve. AgentAccount demonstrates a useful narrow credential API, but its identity-asset lifecycle is not interchangeable with user-configured outbound webhook authentication. These systems are implementation references, not approved credential sources for lifecycle webhooks.
+
+A future worker integration must define an explicit effect-to-credential binding and worker principal. At minimum it must persist only an opaque credential reference plus immutable version; re-authorize owner, workspace, agent and visibility at delivery time; check connection/account status and revocation; retrieve only the selected secret; coordinate token refresh where relevant; redact credentials from logs/errors; and define behavior for credential rotation/deletion while an effect is pending. Until that contract is approved, keep webhook credentials out of Outbox payloads and do not register a production webhook effect.
+
+Verified source files:
+- `packages/database/src/schemas/connector.ts`
+- `packages/database/src/models/connector.ts`
+- `packages/database/src/models/connectorLink.ts`
+- `packages/database/src/models/connectorScope.ts`
+- `apps/server/src/routers/lambda/connector/procedures.ts`
+- `packages/database/src/schemas/agentAccount.ts`
+- `packages/database/src/models/agentAccount.ts`
+
+No schema, credential storage, or production webhook handler is added by this audit. Source inspection only; no tests, typecheck, or build were run.
