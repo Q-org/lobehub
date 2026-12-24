@@ -947,6 +947,29 @@ describe('MessageModel Update Tests', () => {
       ).not.toHaveProperty('answer');
     });
 
+    it('does not let a late completion replace a terminal state with no published content', async () => {
+      await serverDB
+        .insert(messages)
+        .values({ id: 'terminal-without-content', userId, role: 'tool', content: '' });
+      await serverDB.insert(messagePlugins).values({
+        id: 'terminal-without-content',
+        userId,
+        state: { status: 'error', timedOut: true },
+      });
+
+      const result = await messageModel.updateToolMessage('terminal-without-content', {
+        content: 'late successful answer',
+        pluginState: { status: 'completed', result: 'late successful answer' },
+        onlyIfEmpty: true,
+      });
+
+      expect(result).toMatchObject({ applied: false, success: true });
+      expect((await messageModel.findById('terminal-without-content'))?.content).toBe('');
+      expect(await messageModel.findMessagePlugin('terminal-without-content')).toMatchObject({
+        state: { status: 'error', timedOut: true },
+      });
+    });
+
     it('keeps the first deferred completion when callbacks race', async () => {
       await serverDB
         .insert(messages)
