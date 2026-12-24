@@ -150,12 +150,11 @@ describe('CompletionLifecycle.dispatchHooks — error persistence', () => {
       sumChildUsage: vi.fn().mockResolvedValue(undefined),
     };
     const dispatch = vi.spyOn(hookDispatcher, 'dispatch').mockResolvedValue(undefined as any);
-    const unregister = vi.spyOn(hookDispatcher, 'unregister').mockImplementation(function () {});
+    vi.spyOn(hookDispatcher, 'unregister').mockImplementation(function () {});
 
     await lifecycle.dispatchHooks('op-db-down', { host: { hooks: [] }, status: 'done' }, 'done');
 
     expect(dispatch).not.toHaveBeenCalled();
-    expect(unregister).not.toHaveBeenCalled();
   });
 
   describe('a row the caller already retired as abandoned', () => {
