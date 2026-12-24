@@ -1,5 +1,6 @@
 export * from './core/db-adaptor';
 export * from './models/agentCopyJob';
+export * from './models/agentOperationCompletion';
 export * from './models/agentHistoryJob';
 export * from './models/agentTransferJob';
 export * from './repositories/compression';
