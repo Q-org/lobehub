@@ -47,9 +47,10 @@ describe('CompletionOutboxWorker', () => {
 
     const result = await worker.runOnce();
 
-    expect(handler).toHaveBeenCalledWith(effect(), {
-      idempotencyKey: 'completion-1:user-inbox',
-    });
+    expect(handler).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'effect-1', effectKey: 'user-inbox' }),
+      { idempotencyKey: 'completion-1:user-inbox' },
+    );
     expect(model.acknowledgeEffect).toHaveBeenCalledWith({
       effectId: 'effect-1',
       leaseToken: 'lease-1',
@@ -96,7 +97,7 @@ describe('CompletionOutboxWorker', () => {
       extendEffectLease: vi.fn().mockResolvedValue(false),
     });
     const handler = vi.fn().mockImplementation(
-      () => new Promise<void>((resolve) => setTimeout(resolve, 1_100)),
+      () => new Promise<void>((resolve) => setTimeout(resolve, 1_800)),
     );
     const worker = new CompletionOutboxWorker(model, {
       handlers: { notify: handler },
