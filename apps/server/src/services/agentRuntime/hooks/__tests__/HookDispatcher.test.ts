@@ -200,15 +200,60 @@ describe('HookDispatcher', () => {
       );
     });
 
-    it('uses a stable QStash deduplication key for terminal hook retries', async () => {
+    it.each(['onComplete', 'onError'] as const)(
+      'uses a stable QStash deduplication key for %s retries',
+      async (type) => {
+        const originalToken = process.env.QSTASH_TOKEN;
+        process.env.QSTASH_TOKEN = 'test-token';
+        mockPublishJSON.mockReset().mockResolvedValue({ messageId: 'msg-1' });
+        try {
+          dispatcher.register(operationId, [
+            {
+              id: 'terminal-hook',
+              type,
+              webhook: {
+                delivery: 'qstash',
+                fallback: 'none',
+                url: 'https://example.com/hook',
+              },
+            },
+          ]);
+          await dispatcher.dispatch(
+            operationId,
+            type,
+            makeEvent(),
+            dispatcher.getSerializedHooks(operationId),
+          );
+          expect(mockPublishJSON).toHaveBeenCalledWith(
+            expect.objectContaining({
+              deduplicationId: expect.any(String),
+              url: 'https://example.com/hook',
+            }),
+          );
+          const firstId = mockPublishJSON.mock.calls[0][0].deduplicationId;
+          await dispatcher.dispatch(
+            operationId,
+            type,
+            makeEvent(),
+            dispatcher.getSerializedHooks(operationId),
+          );
+          expect(mockPublishJSON.mock.calls[1][0].deduplicationId).toBe(firstId);
+        } finally {
+          if (originalToken === undefined) delete process.env.QSTASH_TOKEN;
+          else process.env.QSTASH_TOKEN = originalToken;
+        }
+      },
+    );
+
+    it('does not add a terminal deduplication key to non-terminal QStash hooks', async () => {
       const originalToken = process.env.QSTASH_TOKEN;
       process.env.QSTASH_TOKEN = 'test-token';
       mockPublishJSON.mockReset().mockResolvedValue({ messageId: 'msg-1' });
       try {
         dispatcher.register(operationId, [
           {
-            id: 'terminal-hook',
-            type: 'onComplete',
+            id: 'step-hook',
+            type: 'afterStep',
             webhook: {
               delivery: 'qstash',
               fallback: 'none',
@@ -218,24 +263,12 @@ describe('HookDispatcher', () => {
         ]);
         await dispatcher.dispatch(
           operationId,
-          'onComplete',
+          'afterStep',
           makeEvent(),
           dispatcher.getSerializedHooks(operationId),
         );
-        expect(mockPublishJSON).toHaveBeenCalledWith(
-          expect.objectContaining({
-            deduplicationId: expect.any(String),
-            url: 'https://example.com/hook',
-          }),
-        );
-        const firstId = mockPublishJSON.mock.calls[0][0].deduplicationId;
-        await dispatcher.dispatch(
-          operationId,
-          'onComplete',
-          makeEvent(),
-          dispatcher.getSerializedHooks(operationId),
-        );
-        expect(mockPublishJSON.mock.calls[1][0].deduplicationId).toBe(firstId);
+        expect(mockPublishJSON).toHaveBeenCalledTimes(1);
+        expect(mockPublishJSON.mock.calls[0][0]).not.toHaveProperty('deduplicationId');
       } finally {
         if (originalToken === undefined) delete process.env.QSTASH_TOKEN;
         else process.env.QSTASH_TOKEN = originalToken;
