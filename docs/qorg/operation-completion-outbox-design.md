@@ -96,6 +96,17 @@ The current lifecycle mixes required external delivery, durable database project
 
 This table is a starting classification, not proof that every effect already satisfies the stated idempotency property. Each existing implementation must be inspected and tested before moving it to a retrying worker.
 
+### 6.1 User completion recall audit (2026-12-24)
+
+The first candidate, `recallUserOnCompletion`, is **not ready for Outbox migration**:
+
+- `apps/server/src/services/agentRuntime/CompletionLifecycle/recall.ts` gates delivery by resolving the operation trigger and excluding child runs. The allowlist is Chat, Cron, Scheduled, McpEvent, and Webhook; unknown trigger is intentionally allowed for human-approval continuations.
+- `CompletionLifecycle.dispatchHooks()` invokes recall only for success-like reasons, excludes sub-agents, group members, and Agent Share visitor runs, and currently launches it fire-and-forget. A failure is logged as non-fatal; there is no durable retry receipt at this call site.
+- The imported business contract resolves to `packages/business-server/src/agent-run/notifyAgentRunCompleted.ts`, whose default implementation is an empty no-op. The repository source inspected here therefore does not establish a production push/inbox transport, provider idempotency key, or delivery receipt. It is not safe to invent a durable effect handler around this abstraction or claim that a retry would reach a user exactly once.
+- The candidate event inputs (operationId, userId, workspaceId, topicId, agentId, duration, final assistant text) can be minimized and reconstructed from the completion payload, but payload availability alone does not make the external delivery idempotent.
+
+**Decision:** leave recall on its existing best-effort path and do not enqueue a recall effect yet. Revisit only after a concrete deployment implementation of `notifyAgentRunCompleted` is identified and its transport provides either a stable idempotency key based on `operationId` or a durable consumer-side receipt. Required follow-up tests: duplicate invocation with the same operation id, crash after provider acceptance but before outbox ACK, and retry after process restart. Until then, enabling a worker handler would either be a no-op or risk duplicate user notifications.
+
 ## 7. Transaction and worker sequence
 
 1. Build and validate the immutable completion payload while the caller still has the authoritative state.
