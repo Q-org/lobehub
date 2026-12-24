@@ -142,6 +142,22 @@ describe('CompletionLifecycle.dispatchHooks — error persistence', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it('does not dispatch hooks when terminal persistence throws', async () => {
+    const lifecycle = buildLifecycle();
+    (lifecycle as any).agentOperationModel = {
+      recordCompletion: vi.fn().mockRejectedValue(new Error('database unavailable')),
+      findById: vi.fn(),
+      sumChildUsage: vi.fn().mockResolvedValue(undefined),
+    };
+    const dispatch = vi.spyOn(hookDispatcher, 'dispatch').mockResolvedValue(undefined as any);
+    const unregister = vi.spyOn(hookDispatcher, 'unregister').mockImplementation(function () {});
+
+    await lifecycle.dispatchHooks('op-db-down', { host: { hooks: [] }, status: 'done' }, 'done');
+
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(unregister).not.toHaveBeenCalled();
+  });
+
   describe('a row the caller already retired as abandoned', () => {
     // Mirrors `recordCompletion`'s guard: a row the stale-lease CAS moved to
     // `abandoned` only accepts a write that keeps that status.
