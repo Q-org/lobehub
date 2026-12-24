@@ -19,7 +19,6 @@ const userId = 'agent-operation-completion-test-user';
 beforeEach(async () => {
   await serverDB.delete(users);
   await serverDB.insert(users).values({ id: userId });
-
 });
 
 afterEach(async () => {
@@ -89,13 +88,13 @@ describe('AgentOperationCompletionModel', () => {
     await operations.recordStart({ operationId: 'completion-replay' });
 
     const first = await completions.recordCompletion('completion-replay', {
-      operation: { completionReason: 'done', completedAt: new Date() },
+      operation: { completionReason: 'done', completedAt: new Date(), totalTokens: 123 },
       payload: { deliverableText: 'original' },
       effects: [{ effectKey: 'notify:user', effectType: 'notify', payload: { version: 1 } }],
       status: 'done',
     });
     const replay = await completions.recordCompletion('completion-replay', {
-      operation: { completionReason: 'done', completedAt: new Date('2026-01-01') },
+      operation: { completionReason: 'done', completedAt: new Date('2026-01-01'), totalTokens: 999 },
       payload: { deliverableText: 'late conflicting payload' },
       effects: [
         { effectKey: 'notify:user', effectType: 'notify', payload: { version: 2 } },
@@ -113,6 +112,7 @@ describe('AgentOperationCompletionModel', () => {
     expect(replay.completion.payload).toMatchObject({ deliverableText: 'original' });
     expect(replay.effects).toHaveLength(1);
     expect(replay.effects[0].payload).toEqual({ version: 1 });
+    expect((await operations.findById('completion-replay'))?.totalTokens).toBe(123);
   });
 
   it('does not let a conflicting terminal status create another event', async () => {
@@ -233,5 +233,4 @@ describe('AgentOperationCompletionModel', () => {
         .where(eq(agentOperationCompletions.operationId, 'completion-parked')),
     ).toHaveLength(0);
   });
-
 });
