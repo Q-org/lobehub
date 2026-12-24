@@ -117,22 +117,29 @@ The first persistence layer is now represented in Drizzle schema and migration:
 
 - `agent_operation_completions`: one immutable, versioned payload per operation, enforced by a unique operation id.
 - `agent_operation_completion_effects`: independently tracked effects with stable effect keys, attempts, availability, lease token/expiry, terminal status, and per-effect payload.
+- Completion events have database checks for positive payload versions and terminal-only statuses (`abandoned`, `done`, `error`, `interrupted`).
 - Effect rows have database checks for valid status, non-negative attempts, lease-state consistency, and completion timestamp consistency.
 - Both tables are linked to their parent records with cascading foreign keys; the completion event is unique per operation and each effect key is unique within its event.
+- `AgentOperationCompletionModel.recordCompletionInTransaction()` now shares the operation row lock/CAS transaction with immutable event insertion and initial effect insertion.
+- First terminal transition creates one event and its effect rows; same-status replay returns the original event/effects without replacing payloads; a conflicting terminal writer cannot create a second event.
+- A legacy terminal operation with no event is deliberately left without a synthetic event: a later callback cannot prove that its payload is the original winning completion.
+- The repository accepts only settled statuses and supplies owner/workspace identity from its constructor. Payload remains a constrained v1 snapshot, not a replay-complete representation of every lifecycle effect.
 
 Files:
 - `packages/database/src/schemas/agentOperationCompletion.ts`
 - `packages/database/migrations/0241_agent_operation_completion_outbox.sql`
 - `packages/database/migrations/meta/_journal.json`
-- `packages/database/src/schemas/index.ts`
+- `packages/database/src/models/agentOperationCompletion.ts`
+- `packages/database/src/models/__tests__/agentOperationCompletion.test.ts`
+- `packages/database/src/index.ts`
 
-This is only the schema/migration foundation. No repository method yet inserts the event/effects in the same transaction as `recordCompletionInTransaction()`; no worker, claim/ack/retry implementation, effect handlers, credential references, or producer integration exists yet. The payload interface is a constrained v1 starting point, not proof that all lifecycle effects can already be replayed.
+The transactional repository foundation is implemented, but no worker, claim/ack/retry implementation, effect handlers, credential references, or producer integration exists yet. Tests have been authored but not executed; migration application, typecheck, build, and end-to-end recovery remain unverified.
 
 ## 9. Narrow implementation order
 
 1. **Payload audit only**: document every field read by the current completion lifecycle and prove which are durable/reconstructible. No schema change yet.
 2. **Transaction primitive**: make the existing operation terminal CAS transaction-aware; add DB concurrency tests proving only one winner.
-3. **Schema + repository**: add completion event/effect tables, indexes, unique constraints, claim/ack/retry methods, and repository tests for competing workers, lease expiry, stale lease fencing, retry backoff, and dead letters.
+3. **Schema + repository**: completion event/effect tables and the transaction-aware terminal repository are implemented. Remaining work: claim/ack/retry methods and tests for competing workers, lease expiry, stale lease fencing, retry backoff, and dead letters.
 4. **Worker**: add one bounded drain service and an explicit runtime/cron/queue trigger. Ensure both QStash and local deployments can invoke it; do not depend on an HTTP request staying alive.
 5. **First effect migration**: move only one well-understood idempotent effect at a time, starting with a critical webhook path after its provider idempotency contract is verified.
 6. **Lifecycle integration**: change callers to distinguish `durably_enqueued`, `already_won`, and `retryable_not_enqueued`. A terminal producer may acknowledge only after durable enqueue; it must not treat a swallowed retryable result as success.
@@ -141,6 +148,8 @@ This is only the schema/migration foundation. No repository method yet inserts t
 ## 10. Required tests and acceptance
 
 - Two concurrent terminal callbacks with different statuses: exactly one operation winner and exactly one completion event.
+- Same-status replay preserves the first payload/effects; conflicting terminal status cannot enqueue a second event.
+- A legacy terminal operation without an outbox event is not backfilled from an untrusted late callback.
 - Same terminal callback replay: returns the same completion event without replacing the immutable payload.
 - Transaction rollback: neither terminal status nor completion event/effects remain committed.
 - Two workers claim concurrently: no effect is concurrently owned by both.
@@ -152,4 +161,4 @@ This is only the schema/migration foundation. No repository method yet inserts t
 - Parked statuses: async-tool/client parks do not create terminal completion events; human-intervention park behavior remains explicit and tested.
 - QStash and local mode: both reach the same durable worker contract without re-running an Agent step.
 
-The schema and migration foundation described in section 8 is implemented. No runtime worker, effect handler, producer integration, test execution, or end-to-end recovery behavior is implemented or verified yet.
+The schema, migration, and transaction-aware completion repository described in section 8 are implemented. Repository tests are authored but not executed. No runtime worker, effect handler, producer integration, migration application, typecheck, build, or end-to-end recovery behavior is implemented or verified yet.
