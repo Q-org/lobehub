@@ -253,7 +253,7 @@ describe('AgentOperationCompletionModel', () => {
   it('claims pending effects and reclaims expired leases with a new fencing token', async () => {
     const effectId = await createPendingEffect('completion-lease-recovery');
     const completions = new AgentOperationCompletionModel(serverDB, userId);
-    const start = new Date('2026-06-01T00:00:00.000Z');
+    const start = new Date('2030-06-01T00:00:00.000Z');
 
     const [first] = await completions.claimEffects({
       now: start,
@@ -301,7 +301,7 @@ describe('AgentOperationCompletionModel', () => {
   it('rejects acknowledgement after lease expiry even before another worker reclaims it', async () => {
     const effectId = await createPendingEffect('completion-expired-ack');
     const completions = new AgentOperationCompletionModel(serverDB, userId);
-    const start = new Date('2026-06-02T00:00:00.000Z');
+    const start = new Date('2030-06-02T00:00:00.000Z');
     const [claim] = await completions.claimEffects({
       now: start,
       leaseDurationMs: 1_000,
@@ -320,7 +320,7 @@ describe('AgentOperationCompletionModel', () => {
   it('retries with exponential backoff and dead-letters after the attempt budget', async () => {
     const effectId = await createPendingEffect('completion-retry-backoff');
     const completions = new AgentOperationCompletionModel(serverDB, userId);
-    const start = new Date('2026-06-03T00:00:00.000Z');
+    const start = new Date('2030-06-03T00:00:00.000Z');
     const [first] = await completions.claimEffects({
       now: start,
       leaseDurationMs: 10_000,
@@ -384,7 +384,7 @@ describe('AgentOperationCompletionModel', () => {
   it('does not let a stale lease owner retry after another worker has reclaimed the effect', async () => {
     const effectId = await createPendingEffect('completion-stale-retry');
     const completions = new AgentOperationCompletionModel(serverDB, userId);
-    const start = new Date('2026-06-04T00:00:00.000Z');
+    const start = new Date('2030-06-04T00:00:00.000Z');
     const [first] = await completions.claimEffects({
       now: start,
       leaseDurationMs: 1_000,
