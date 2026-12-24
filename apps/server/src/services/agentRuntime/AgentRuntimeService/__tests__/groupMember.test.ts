@@ -663,5 +663,43 @@ describe('AgentRuntimeService', () => {
       );
       expect(result.nextStepScheduled).toBe(true);
     });
+
+    it('does not bridge a timeout when interruption cannot be confirmed', async () => {
+      mockCoordinator.loadAgentState.mockResolvedValue({ status: 'running' });
+      vi.spyOn(service, 'interruptOperation').mockResolvedValue(false);
+      const bridgeSpy = vi.spyOn(service, 'completeGroupActionMember');
+
+      const result = await service.executeStep({
+        groupMemberTimeout: timeoutParams,
+        operationId: 'member-op-1',
+        stepIndex: 0,
+      } as any);
+
+      expect(result.success).toBe(false);
+      expect(result.nextStepScheduled).toBe(false);
+      expect(bridgeSpy).not.toHaveBeenCalled();
+    });
+
+    it('bridges the latest successful state when completion wins the timeout race', async () => {
+      const completedState = { status: 'done', messages: [{ role: 'assistant', content: 'finished' }] };
+      mockCoordinator.loadAgentState
+        .mockResolvedValueOnce({ status: 'running' })
+        .mockResolvedValueOnce(completedState);
+      vi.spyOn(service, 'interruptOperation').mockResolvedValue(true);
+      const bridgeSpy = vi.spyOn(service, 'completeGroupActionMember').mockResolvedValue(true);
+
+      await service.executeStep({
+        groupMemberTimeout: timeoutParams,
+        operationId: 'member-op-1',
+        stepIndex: 0,
+      } as any);
+
+      expect(bridgeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          finalState: completedState,
+          reason: 'done',
+        }),
+      );
+    });
   });
 });
