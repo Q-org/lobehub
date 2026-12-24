@@ -150,7 +150,6 @@ The transactional repository foundation is implemented, but no worker, claim/ack
 - Two concurrent terminal callbacks with different statuses: exactly one operation winner and exactly one completion event.
 - Same-status replay preserves the first payload/effects; conflicting terminal status cannot enqueue a second event.
 - A legacy terminal operation without an outbox event is not backfilled from an untrusted late callback.
-- Same terminal callback replay: returns the same completion event without replacing the immutable payload.
 - Transaction rollback: neither terminal status nor completion event/effects remain committed.
 - Two workers claim concurrently: no effect is concurrently owned by both.
 - Expired lease and stale worker: only the current lease token can acknowledge/retry.
