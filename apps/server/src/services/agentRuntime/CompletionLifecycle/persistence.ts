@@ -259,14 +259,14 @@ export async function persistCompletion(
             totalOutputTokens: operationParams.totalOutputTokens,
             totalTokens: operationParams.totalTokens,
           },
-          status,
+          status: status as 'abandoned' | 'done' | 'error' | 'interrupted',
         })
       : await deps.agentOperationModel.recordCompletion(operationId, {
           ...operationParams,
           status,
         });
 
-    if (durableTerminal && 'outcome' in accepted) {
+    if (durableTerminal && accepted && 'outcome' in accepted) {
       if (
         accepted.outcome === 'created' ||
         accepted.outcome === 'replayed'
