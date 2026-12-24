@@ -146,7 +146,14 @@ export class HookDispatcher {
           });
           if (payload) {
             delete payload.mock;
-            await deliverWebhook(hook.webhook, payload);
+            await deliverWebhook(hook.webhook, payload, {
+              // Terminal lifecycle callbacks can be replayed after a critical delivery
+              // failure. QStash deduplication is a best-effort guard for that retry;
+              // direct-fetch receivers still need their own idempotency receipt.
+              ...(['onComplete', 'onError'].includes(type) && {
+                deduplicationId: `${operationId}:${hook.id}:${type}`,
+              }),
+            });
           }
         }
       } catch (error) {
