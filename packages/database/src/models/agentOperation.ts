@@ -1,5 +1,6 @@
 import {
   type AgentOperationCompletionReason,
+  isAgentOperationSettled,
   type AgentOperationStatus,
   isServerDefaultHeterogeneousRelayInvocation,
   type ServerDefaultHeterogeneousRelayInvocation,
@@ -319,11 +320,24 @@ export class AgentOperationModel {
     // Lock the row before reading its status: two overlapping terminal writes would otherwise
     // both read the status from before either committed, and both look like the first one.
     const [previous] = await tx
-      .select({ status: agentOperations.status })
+      .select({
+        id: agentOperations.id,
+        parentOperationId: agentOperations.parentOperationId,
+        status: agentOperations.status,
+        trigger: agentOperations.trigger,
+      })
       .from(agentOperations)
       .where(and(eq(agentOperations.id, operationId), this.ownership()))
       .for('update');
     if (!previous) return undefined;
+
+    // A terminal row is immutable. Same-status callbacks are acknowledged as
+    // replays without rewriting usage, timestamps, error details, or provenance.
+    if (isAgentOperationSettled(previous.status)) {
+      return previous.status === params.status
+        ? { ...previous, previousStatus: previous.status }
+        : undefined;
+    }
 
     const [row] = await tx
       .update(agentOperations)
@@ -331,15 +345,12 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          or(
-            inArray(agentOperations.status, [
-              'running',
-              'waiting_for_human',
-              'waiting_for_async_tool',
-              'waiting_for_client',
-            ]),
-            eq(agentOperations.status, params.status),
-          ),
+          inArray(agentOperations.status, [
+            'running',
+            'waiting_for_human',
+            'waiting_for_async_tool',
+            'waiting_for_client',
+          ]),
           this.ownership(),
         ),
       )
