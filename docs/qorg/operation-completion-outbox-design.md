@@ -282,3 +282,24 @@ Verified source files:
 - `apps/server/src/services/agentRuntime/CompletionLifecycle/persistence.ts`
 
 This is a source audit and design decision only. No schema, runtime behavior, or production webhook handler was changed. No tests, typecheck, or build were run.
+
+### 6.7 Operation hook ingress and durable snapshot boundary (2026-12-24)
+
+A further trace reached the operation creation boundary. It confirms where arbitrary hooks enter the runtime, but still does not identify the upstream authenticated configuration owner.
+
+- `apps/server/src/services/agentRuntime/AgentRuntimeService/createOperation.ts` receives `hooks` as an `OperationCreationParams` input. It extracts webhook-only entries, validates them with `parseSerializedHooks()`, and writes them into `agent_operations.metadata._hooks` before execution. This durable write is intentionally done before dispatch so pending work can recover after Redis state expiry.
+- The same input is passed to `hookDispatcher.register(operationId, hooks ?? [])`. The dispatcher validates shape and handler/webhook combinations, but `register()` receives only an operation ID and hook array. It has no authenticated principal, workspace role, agent ownership, configuration ID/version, or permission callback. This is a downstream runtime boundary, not an authorization boundary.
+- After initial state persistence, `createOperation()` writes the serialized webhook-only projection to `AgentState.host.hooks`. The durable operation metadata and runtime snapshot therefore contain copies of caller-provided webhook config; neither is an authoritative configuration record.
+- `createOperation()` does contain a distinct, explicit authorization check for `webhookRouteGrant`: it compares trigger, agent ID, user ID, and workspace ID against the assembled operation. That grant protects the inbound webhook route capability; it does not authorize outbound lifecycle hook destinations, headers, or credentials. These two webhook concepts must not be conflated.
+- `runtimeFactory.ts` separately registers server-created evaluation/tool interceptors via `registerRuntimeToolHooks()`. The dispatcher enforces that these are local `beforeToolCall` handlers without webhook config. This is a trusted server runtime hook path, not user-persisted outbound webhook configuration.
+- Repository search did not identify an authoritative hook CRUD/write API or a direct callsite that proves where the `OperationCreationParams.hooks` value is sourced and permission-checked. This is a bounded negative finding: the inspected creation/dispatcher boundary does not prove the upstream source, and absence from the inspected search results is not proof that no upstream path exists.
+
+**Decision:** the current security boundary is incomplete for arbitrary outbound hooks. Keep authorization at the upstream operation-construction/configuration layer and do not infer it from the operation's user/workspace association, `webhookRouteGrant`, schema validation, or dispatcher registration. Before durable webhook effects are enabled, trace and enforce the producer contract that supplies `hooks`: authenticated actor, agent owner, workspace membership/role, permitted destination policy, and explicit consent for secret use. Then bind the operation snapshot to an opaque config ID and immutable version; do not persist raw inline credentials in either `metadata._hooks` or `host.hooks`.
+
+Verified source files:
+- `apps/server/src/services/agentRuntime/AgentRuntimeService/createOperation.ts`
+- `apps/server/src/services/agentRuntime/AgentRuntimeService/runtimeFactory.ts`
+- `apps/server/src/services/agentRuntime/AgentRuntimeService/types.ts`
+- `apps/server/src/services/agentRuntime/hooks/HookDispatcher.ts`
+
+No runtime or schema code was changed. No tests, typecheck, or build were run.
