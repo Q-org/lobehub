@@ -395,18 +395,37 @@ export async function handleGroupMemberTimeout(
     params.memberOperationId,
     params.parentOperationId,
   );
-  await deps.interruptOperation(params.memberOperationId);
+  const interrupted = await deps.interruptOperation(params.memberOperationId);
+  if (!interrupted) {
+    // Missing runtime state plus a non-terminal durable row means we cannot
+    // prove the member stopped. Do not publish a timeout result while it may
+    // still be executing; a later watchdog retry can reconcile it.
+    log(
+      '[%s] group-member timeout: interruption could not be confirmed; leaving parent pending',
+      params.memberOperationId,
+    );
+    return { nextStepScheduled: false, state: {}, success: false };
+  }
+
+  // The member may have completed between the watchdog's initial read and
+  // interruptOperation's own read. Bridge the freshest state so a completion
+  // that won that race is not mislabeled as a timeout.
+  const latestState =
+    (await deps.coordinator.loadAgentState(params.memberOperationId)) ?? state;
+  const latestStatus = latestState.status as string | undefined;
+  const reason =
+    latestStatus === 'done' ? 'done' : latestStatus === 'error' ? 'error' : 'timeout';
 
   const resumed = await deps.completeGroupActionMember({
     anchorMessageId: params.anchorMessageId,
     expectedMembers: params.expectedMembers,
-    finalState: state,
+    finalState: latestState,
     groupToolMessageId: params.groupToolMessageId,
     mode: params.mode,
     onComplete: params.onComplete,
     operationId: params.memberOperationId,
     parentOperationId: params.parentOperationId,
-    reason: 'timeout',
+    reason,
   });
 
   return { nextStepScheduled: resumed, state: {}, success: true };
