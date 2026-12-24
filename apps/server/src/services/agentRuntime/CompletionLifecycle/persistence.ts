@@ -14,6 +14,7 @@ import { recomputeTopicUsage } from '@/database/models/topicUsage';
 import { buildFinalSnapshotKey } from '@/server/modules/AgentTracing';
 
 import { formatErrorForMetadata } from '../AgentRuntimeService/utils';
+import { extractTextFromMessage, findLastAssistantMessage, normalizeCompletionMessages } from './messageContent';
 import type { CompletionLifecycleDeps } from './types';
 
 const log = debug('lobe-server:completion-lifecycle');
@@ -182,6 +183,14 @@ export async function persistCompletion(
     ? Date.now() - new Date(state.createdAt).getTime()
     : null;
 
+  const completionMessages = normalizeCompletionMessages(
+    Array.isArray(state?.messages) ? state.messages : [],
+  );
+  const finalAssistantMessage = findLastAssistantMessage(completionMessages);
+  const deliverableText = finalAssistantMessage
+    ? extractTextFromMessage(finalAssistantMessage)
+    : undefined;
+
   const runtimeStatus = statusForReason(reason);
   const status = settledAsAbandoned ? ('abandoned' as const) : runtimeStatus;
   // Parked statuses are pauses, not true terminal states — leave completedAt
@@ -248,7 +257,9 @@ export async function persistCompletion(
           operation: operationParams,
           payload: {
             agentId: agentId ?? null,
-            assistantMessageId: state?.metadata?.assistantMessageId ?? null,
+            assistantMessageId:
+              state?.metadata?.assistantMessageId ?? finalAssistantMessage?.id ?? null,
+            deliverableText,
             durationMs: processingTimeMs,
             llmCalls: operationParams.llmCalls,
             provider: state?.provider ?? null,
