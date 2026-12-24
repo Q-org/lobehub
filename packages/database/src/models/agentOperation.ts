@@ -317,37 +317,37 @@ export class AgentOperationModel {
     if (params.traceS3Key !== undefined) updates.traceS3Key = params.traceS3Key;
 
     // Lock the row before reading its status: two overlapping terminal writes would otherwise
-      // both read the status from before either committed, and both look like the first one.
-      const [previous] = await tx
-        .select({ status: agentOperations.status })
-        .from(agentOperations)
-        .where(and(eq(agentOperations.id, operationId), this.ownership()))
-        .for('update');
-      if (!previous) return undefined;
+    // both read the status from before either committed, and both look like the first one.
+    const [previous] = await tx
+      .select({ status: agentOperations.status })
+      .from(agentOperations)
+      .where(and(eq(agentOperations.id, operationId), this.ownership()))
+      .for('update');
+    if (!previous) return undefined;
 
-      const [row] = await tx
-        .update(agentOperations)
-        .set(updates)
-        .where(
-          and(
-            eq(agentOperations.id, operationId),
-            or(
-              inArray(agentOperations.status, [
-                'running',
-                'waiting_for_human',
-                'waiting_for_async_tool',
-                'waiting_for_client',
-              ]),
-              eq(agentOperations.status, params.status),
-            ),
-            this.ownership(),
+    const [row] = await tx
+      .update(agentOperations)
+      .set(updates)
+      .where(
+        and(
+          eq(agentOperations.id, operationId),
+          or(
+            inArray(agentOperations.status, [
+              'running',
+              'waiting_for_human',
+              'waiting_for_async_tool',
+              'waiting_for_client',
+            ]),
+            eq(agentOperations.status, params.status),
           ),
-        )
-        .returning({
-          id: agentOperations.id,
-          parentOperationId: agentOperations.parentOperationId,
-          trigger: agentOperations.trigger,
-        });
+          this.ownership(),
+        ),
+      )
+      .returning({
+        id: agentOperations.id,
+        parentOperationId: agentOperations.parentOperationId,
+        trigger: agentOperations.trigger,
+      });
 
     return row && { ...row, previousStatus: previous.status };
   }
