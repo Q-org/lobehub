@@ -15,6 +15,7 @@ export * from './agentIntervention';
 export * from './agentLabel';
 export * from './agentMail';
 export * from './agentOperations';
+export * from './agentOperationCompletion';
 export * from './agentQuota';
 export * from './agentShare';
 export * from './agentSkill';
