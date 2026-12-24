@@ -174,6 +174,32 @@ describe('groupManagementRuntime', () => {
     });
   });
 
+
+  describe('unsupported server actions', () => {
+    it('returns an explicit error for interrupt', async () => {
+      const result = await runtime().interrupt({ taskId: 'task-1' });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.code).toBe('INTERRUPT_NOT_IMPLEMENTED');
+      expect(result.content).toContain('task-1');
+    });
+
+    it('returns an explicit error for summarize', async () => {
+      const result = await runtime().summarize({} as any);
+
+      expect(result.success).toBe(false);
+      expect(result.error?.code).toBe('SUMMARIZE_NOT_IMPLEMENTED');
+    });
+
+    it('returns an explicit error for createWorkflow', async () => {
+      const result = await runtime().createWorkflow({ name: 'daily-review' } as any);
+
+      expect(result.success).toBe(false);
+      expect(result.error?.code).toBe('CREATE_WORKFLOW_NOT_IMPLEMENTED');
+      expect(result.content).toContain('daily-review');
+    });
+  });
+
   describe('vote', () => {
     it('returns an explicit not-implemented error (not a success-shaped stub)', async () => {
       const result = await runtime().vote(
