@@ -14,7 +14,11 @@ import { recomputeTopicUsage } from '@/database/models/topicUsage';
 import { buildFinalSnapshotKey } from '@/server/modules/AgentTracing';
 
 import { formatErrorForMetadata } from '../AgentRuntimeService/utils';
-import { extractTextFromMessage, findLastAssistantMessage, normalizeCompletionMessages } from './messageContent';
+import {
+  extractTextFromMessage,
+  findLastAssistantMessage,
+  normalizeCompletionMessages,
+} from './messageContent';
 import type { CompletionLifecycleDeps } from './types';
 
 const log = debug('lobe-server:completion-lifecycle');
@@ -258,7 +262,11 @@ export async function persistCompletion(
           payload: {
             agentId: agentId ?? null,
             assistantMessageId:
-              state?.metadata?.assistantMessageId ?? finalAssistantMessage?.id ?? null,
+              typeof state?.metadata?.assistantMessageId === 'string'
+                ? state.metadata.assistantMessageId
+                : typeof finalAssistantMessage?.id === 'string'
+                  ? finalAssistantMessage.id
+                  : null,
             deliverableText,
             durationMs: processingTimeMs,
             llmCalls: operationParams.llmCalls,
