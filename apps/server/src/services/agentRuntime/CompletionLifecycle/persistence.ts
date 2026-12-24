@@ -282,6 +282,11 @@ export async function persistCompletion(
         // from a late callback, but retain the established terminal behavior.
         completionDurable = true;
         durableStatus = accepted.previousStatus ?? status;
+      } else {
+        const operation = await deps.agentOperationModel.findById(operationId);
+        conflictingTerminalOwner = !!operation;
+        completionDurable = conflictingTerminalOwner;
+        if (operation) durableStatus = operation.status;
       }
     } else if (accepted) {
       completionDurable = true;
