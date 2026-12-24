@@ -52,6 +52,7 @@ export interface SettleCompletionEffectParams {
 }
 
 export interface RetryCompletionEffectParams extends SettleCompletionEffectParams {
+  /** Redacted diagnostic only; never pass credentials, request headers, or raw provider payloads. */
   error: string;
   maxAttempts?: number;
   /** Base delay; exponential backoff is capped at one hour. */
@@ -137,7 +138,10 @@ export class AgentOperationCompletionModel {
             ),
           ),
         )
-        .orderBy(asc(agentOperationCompletionEffects.availableAt), asc(agentOperationCompletionEffects.createdAt))
+        .orderBy(
+          asc(agentOperationCompletionEffects.availableAt),
+          asc(agentOperationCompletionEffects.createdAt),
+        )
         .limit(limit)
         .for('update', { skipLocked: true });
 
