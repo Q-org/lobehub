@@ -111,7 +111,24 @@ This table is a starting classification, not proof that every effect already sat
 
 Do not hold a database transaction open while making HTTP/webhook calls.
 
-## 8. Narrow implementation order
+## 8. Schema foundation implemented
+
+The first persistence layer is now represented in Drizzle schema and migration:
+
+- `agent_operation_completions`: one immutable, versioned payload per operation, enforced by a unique operation id.
+- `agent_operation_completion_effects`: independently tracked effects with stable effect keys, attempts, availability, lease token/expiry, terminal status, and per-effect payload.
+- Effect rows have database checks for valid status, non-negative attempts, lease-state consistency, and completion timestamp consistency.
+- Both tables are linked to their parent records with cascading foreign keys; the completion event is unique per operation and each effect key is unique within its event.
+
+Files:
+- `packages/database/src/schemas/agentOperationCompletion.ts`
+- `packages/database/migrations/0241_agent_operation_completion_outbox.sql`
+- `packages/database/migrations/meta/_journal.json`
+- `packages/database/src/schemas/index.ts`
+
+This is only the schema/migration foundation. No repository method yet inserts the event/effects in the same transaction as `recordCompletionInTransaction()`; no worker, claim/ack/retry implementation, effect handlers, credential references, or producer integration exists yet. The payload interface is a constrained v1 starting point, not proof that all lifecycle effects can already be replayed.
+
+## 9. Narrow implementation order
 
 1. **Payload audit only**: document every field read by the current completion lifecycle and prove which are durable/reconstructible. No schema change yet.
 2. **Transaction primitive**: make the existing operation terminal CAS transaction-aware; add DB concurrency tests proving only one winner.
@@ -121,7 +138,7 @@ Do not hold a database transaction open while making HTTP/webhook calls.
 6. **Lifecycle integration**: change callers to distinguish `durably_enqueued`, `already_won`, and `retryable_not_enqueued`. A terminal producer may acknowledge only after durable enqueue; it must not treat a swallowed retryable result as success.
 7. **Remove process-local recovery assumptions** only after restart and partial-effect replay tests pass.
 
-## 9. Required tests and acceptance
+## 10. Required tests and acceptance
 
 - Two concurrent terminal callbacks with different statuses: exactly one operation winner and exactly one completion event.
 - Same terminal callback replay: returns the same completion event without replacing the immutable payload.
