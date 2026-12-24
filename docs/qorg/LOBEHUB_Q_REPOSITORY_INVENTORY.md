@@ -182,3 +182,22 @@ The following paths were traced by reading the current branch source. This impro
 ### 10.4 Current source audit limits
 
 The code paths above were read from `feat/qorg-message-ledger-db`. No shell commands, unit tests, integration tests, type checks, migration generation, or live runtime flows were executed in this audit. Static code inspection must not be represented as test evidence.
+
+### 10.5 Group orchestration runtime and completion barrier
+
+Further tracing confirmed the server-side orchestration path:
+
+- `apps/server/src/services/toolExecution/serverRuntimes/groupManagement.ts` runs the supervisor's GroupManagement calls as deferred tools. The supervisor operation parks in `waiting_for_async_tool`; member operations are started through `ctx.agentMember.run()`.
+- `speak` and `broadcast` run members in the shared group session; broadcast disables member tools. `delegate` hands control to one member and finishes the supervisor. `executeAgentTask(s)` runs members in isolated threads.
+- The runtime uses an explicit completion policy (`resume` or `finish`) and describes a K=N member completion barrier that resumes/finishes the supervisor after member completion. This is substantially more than prompt-only orchestration.
+- `packages/builtin-tool-group-management/src/executor.ts` also shows the client orchestration path registering after-completion callbacks to avoid races with message updates.
+
+**Implementation gap found:** the server runtime labels `interrupt`, `summarize`, and `createWorkflow` as not implemented, but currently returns `success: true` for these three stubs. That contradicts the adjacent comment saying unimplemented actions must surface explicit `success: false` so the supervisor does not treat a stub as completed. This is a concrete correctness issue to fix or explicitly accept before relying on these tool outcomes. No code change was made in this audit.
+
+### 10.6 Hosted External Agent dispatch and notification
+
+- `apps/server/src/services/aiAgent/pipeline/heteroDispatch/inbox.ts` persists the operation metadata, prepares the placeholder assistant message/stream event, stores `metadata.externalInbox` with a `pending` state, then schedules the deployment's `onAgentInboxRunQueued` callback after the response.
+- `AgentInboxService.listRuns()` marks fresh operation-backed entries as `taken`; `typing()` refreshes the operation activity lease; `reply()` settles the same operation.
+- `apps/server/src/routers/lambda/agentNotify.ts` enforces run-scoped identity: a scoped token may only post as assistant, cannot continue a new turn, must match its operation ID/topic/Agent, and is finalized through an explicit done/error/cancelled signal.
+
+**Reuse conclusion:** Q-org can reuse the existing hosted-Agent dispatch/notify lifecycle as an execution bridge, but transport-level delivery and receipts still need their own authenticated protocol adapter and evidence. The current inbox wake callback is a deployment hook, not itself a durable protocol receipt.
