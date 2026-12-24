@@ -70,6 +70,10 @@ LobeHub Q 是基于 LobeHub 现有代码、架构、产品体验和 UI 体系渐
 - 未经明确批准，不修改 canary，不合并，不部署，不触碰生产环境。
 - 所有数据库变更必须有真实迁移、可审查的差异和兼容性说明。
 
+## 3.5 仓库现状盘点
+
+已将当前功能分支的代码复用盘点记录在 [LOBEHUB_Q_REPOSITORY_INVENTORY.md](./LOBEHUB_Q_REPOSITORY_INVENTORY.md)。该清单基于实际源文件检查，列出现有 Agent、Group、Inbox、Task、Memory、RBAC、Q-org Protocol 和 UI 设计基础。后续新增功能必须先对照该清单，并在进一步代码追踪后确认缺口；盘点不是对运行时或生产就绪状态的背书。
+
 ## 4. 现有能力复用策略
 
 以下是盘点方向，不代表每项能力都已核实存在或可以直接复用。L4 必须逐项检查代码并记录实际文件、模块和复用方式。
