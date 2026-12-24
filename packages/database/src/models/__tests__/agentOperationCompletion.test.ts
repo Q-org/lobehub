@@ -421,5 +421,40 @@ describe('AgentOperationCompletionModel', () => {
     expect(claimed.filter((effect) => effect.id === effectId)).toHaveLength(1);
     expect(claimed).toHaveLength(1);
   });
+  it('renews an active lease without changing its fencing token', async () => {
+    const effectId = await createPendingEffect('completion-lease-renewal');
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    const start = new Date('2030-06-06T00:00:00.000Z');
+    const [claim] = await completions.claimEffects({
+      now: start,
+      leaseDurationMs: 5_000,
+      limit: 1,
+    });
+
+    expect(
+      await completions.extendEffectLease({
+        effectId,
+        leaseToken: claim.leaseToken!,
+        now: new Date(start.getTime() + 1_000),
+        leaseDurationMs: 10_000,
+      }),
+    ).toBe(true);
+
+    const [renewed] = await serverDB
+      .select()
+      .from(agentOperationCompletionEffects)
+      .where(eq(agentOperationCompletionEffects.id, effectId));
+    expect(renewed.leaseToken).toBe(claim.leaseToken);
+    expect(renewed.lockedUntil.getTime()).toBe(start.getTime() + 11_000);
+
+    expect(
+      await completions.extendEffectLease({
+        effectId,
+        leaseToken: 'stale-lease-token',
+        now: new Date(start.getTime() + 2_000),
+      }),
+    ).toBe(false);
+  });
+
 
 });
