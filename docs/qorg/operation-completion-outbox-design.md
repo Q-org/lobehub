@@ -203,3 +203,22 @@ The current hook configuration is durable in more than one runtime-facing form, 
 
 Required tests before enabling the handler: no credentials in completion/effect payloads or diagnostics; cross-workspace reference access is denied; worker restart resolves the same config version; rotation has explicit old-version/new-version semantics; deleted/revoked references fail closed; duplicate delivery uses a stable provider/receiver idempotency contract; and partial multi-hook success does not replay acknowledged effects.
 
+### 6.4 Existing encrypted credential storage reuse audit (2026-12-24)
+
+A follow-up source inspection found two existing encrypted-storage paths. They are useful reuse candidates, but neither currently proves the complete webhook-worker contract:
+
+- `packages/database/src/schemas/user.ts` defines `user_settings.key_vaults` as a text column. `UserModel.getUserState()` and `UserModel.getUserApiKeys()` accept an injected `DecryptUserKeyVaults` function; the latter reads the stored blob and invokes the decryptor with the user ID. This establishes an encrypted user key-vault persistence/decryption boundary, but the inspected model does not expose a typed per-secret lookup, stable secret ID/version, workspace ownership check, revocation state, or a worker-facing authorization API.
+- `packages/database/src/schemas/apiKey.ts` stores API keys in `api_keys.key` with a companion `key_hash`. `ApiKeyModel.createRecord()` uses `KeyVaultsGateKeeper.initWithEnvKey()` to encrypt the generated key before insertion; `query()` decrypts only rows owned by the current user and returns decryption failure explicitly. This is a concrete encrypted-at-rest pattern with ownership filtering, but these are LobeHub-issued API keys, not arbitrary third-party webhook credentials. Reusing this table/model for webhook secrets would conflate credential domains and lifecycle semantics.
+- The `KeyVaultsGateKeeper` implementation is imported from the database package's server module path. The source files inspected here establish its public `initWithEnvKey()`, `encrypt()`, and `decrypt()` usage, but do not establish that its ciphertext format, key rotation behavior, or error contract is suitable as a general webhook secret service.
+- The User Key Vault decryptor is injected into `UserModel`; the inspected call sites do not establish that a durable Outbox worker can obtain the same decryptor with correct user/workspace authorization after restart.
+
+**Decision:** reuse these as implementation references, not as an approved webhook credential source. Do not put webhook configuration into `api_keys`, and do not have a worker decrypt the entire user key-vault blob or search it by guessed names. A future implementation should first inspect the actual `KeyVaultsGateKeeper` implementation and User Key Vault write/encryption path, then define a narrow secret lookup contract with explicit ownership, stable identity/version, rotation/revocation, and worker authorization. If the existing Key Vault can satisfy those requirements without exposing unrelated user secrets, prefer a typed adapter over a new credential table. Otherwise seek an explicit security decision before adding storage.
+
+Verified source files:
+- `packages/database/src/schemas/user.ts`
+- `packages/database/src/models/user.ts`
+- `packages/database/src/schemas/apiKey.ts`
+- `packages/database/src/models/apiKey.ts`
+
+No schema, credential storage, or production webhook handler is added by this audit. The next source-review checkpoint is the KeyVaultsGateKeeper implementation plus the User Key Vault encryption/write path and its call-site authorization boundary.
+
