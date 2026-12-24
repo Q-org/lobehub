@@ -152,4 +152,4 @@ This is only the schema/migration foundation. No repository method yet inserts t
 - Parked statuses: async-tool/client parks do not create terminal completion events; human-intervention park behavior remains explicit and tested.
 - QStash and local mode: both reach the same durable worker contract without re-running an Agent step.
 
-No schema, migration, runtime worker, or test changes are made by this design note.
+The schema and migration foundation described in section 8 is implemented. No runtime worker, effect handler, producer integration, test execution, or end-to-end recovery behavior is implemented or verified yet.
