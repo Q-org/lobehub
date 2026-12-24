@@ -69,13 +69,17 @@ export type RecordDurableOperationCompletionResult =
       completion: AgentOperationCompletionItem;
       effects: AgentOperationCompletionEffectItem[];
       outcome: 'created';
+      parentOperationId: string | null;
       previousStatus: AgentOperationStatus;
+      trigger: string | null;
     }
   | {
       completion: AgentOperationCompletionItem;
       effects: AgentOperationCompletionEffectItem[];
       outcome: 'replayed';
+      parentOperationId: string | null;
       previousStatus: AgentOperationStatus;
+      trigger: string | null;
     }
   | {
       outcome: 'already-terminal-without-event' | 'not-found-or-not-transitionable';
@@ -291,6 +295,8 @@ export class AgentOperationCompletionModel {
 
     const payload: AgentOperationCompletionPayload = {
       ...params.payload,
+      parentOperationId: settled.parentOperationId,
+      trigger: settled.trigger,
       userId: this.userId,
       workspaceId: this.workspaceId ?? null,
     };
@@ -359,7 +365,9 @@ export class AgentOperationCompletionModel {
       completion,
       effects,
       outcome: 'created',
+      parentOperationId: settled.parentOperationId,
       previousStatus: settled.previousStatus,
+      trigger: settled.trigger,
     };
   }
 }
