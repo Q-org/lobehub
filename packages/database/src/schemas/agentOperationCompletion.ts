@@ -57,6 +57,10 @@ export const agentOperationCompletions = pgTable(
     uniqueIndex('agent_operation_completions_operation_unique').on(table.operationId),
     index('agent_operation_completions_created_idx').on(table.createdAt),
     check('agent_operation_completions_payload_version_check', sql`${table.payloadVersion} > 0`),
+    check(
+      'agent_operation_completions_terminal_status_check',
+      sql`${table.terminalStatus} IN ('abandoned', 'done', 'error', 'interrupted')`,
+    ),
   ],
 );
 
