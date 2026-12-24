@@ -102,7 +102,7 @@ export class AgentOperationCompletionModel {
     const settled = await this.operationModel.recordCompletionInTransaction(tx, operationId, {
       ...params.operation,
       status: params.status,
-    });
+    }, { immutableTerminalReplay: true });
 
     if (!settled) return { outcome: 'not-found-or-not-transitionable' };
 
