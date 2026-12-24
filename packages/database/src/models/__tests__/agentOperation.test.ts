@@ -349,6 +349,57 @@ describe('AgentOperationModel', () => {
       expect(row?.completedAt?.toISOString()).toBe(completedAt.toISOString());
     });
 
+    it('allows terminal CAS to participate in the caller transaction', async () => {
+      const model = new AgentOperationModel(serverDB, userId);
+      const operationId = 'op-complete-external-transaction';
+      await model.recordStart({ operationId });
+
+      await expect(
+        serverDB.transaction(async (tx) => {
+          const result = await model.recordCompletionInTransaction(tx, operationId, {
+            completionReason: 'done',
+            status: 'done',
+          });
+          expect(result?.previousStatus).toBe('running');
+          throw new Error('rollback caller transaction');
+        }),
+      ).rejects.toThrow('rollback caller transaction');
+
+      expect(await model.findById(operationId)).toMatchObject({ status: 'running' });
+
+      const committed = await serverDB.transaction((tx) =>
+        model.recordCompletionInTransaction(tx, operationId, {
+          completionReason: 'done',
+          status: 'done',
+        }),
+      );
+      expect(committed?.previousStatus).toBe('running');
+      expect(await model.findById(operationId)).toMatchObject({ status: 'done' });
+    });
+
+    it('allows only one competing terminal status to win', async () => {
+      const model = new AgentOperationModel(serverDB, userId);
+      const operationId = 'op-completion-competing-terminal-writes';
+      await model.recordStart({ operationId });
+
+      const results = await Promise.all([
+        model.recordCompletion(operationId, {
+          completionReason: 'done',
+          status: 'done',
+        }),
+        model.recordCompletion(operationId, {
+          completionReason: 'error',
+          error: { message: 'competing terminal error', type: 'AgentRuntimeError' },
+          status: 'error',
+        }),
+      ]);
+
+      expect(results.filter(Boolean)).toHaveLength(1);
+      const row = await model.findById(operationId);
+      expect(['done', 'error']).toContain(row?.status);
+      expect(row?.completionReason).toBe(row?.status);
+    });
+
     it('leaves completedAt null when not explicitly provided (e.g. waiting_for_human)', async () => {
       const model = new AgentOperationModel(serverDB, userId);
       const operationId = 'op-waiting';
