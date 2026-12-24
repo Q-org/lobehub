@@ -109,4 +109,24 @@ describe('CompletionOutboxWorker', () => {
     expect(model.acknowledgeEffect).not.toHaveBeenCalled();
     expect(result.leaseLost).toBe(1);
   });
+  it('coalesces overlapping poll ticks into one in-flight batch', async () => {
+    let resolveClaim: ((value: AgentOperationCompletionEffectItem[]) => void) | undefined;
+    const claimEffects = vi.fn(
+      () =>
+        new Promise<AgentOperationCompletionEffectItem[]>((resolve) => {
+          resolveClaim = resolve;
+        }),
+    );
+    const model = createModel({ claimEffects });
+    const worker = new CompletionOutboxWorker(model, { handlers: {} });
+
+    const first = worker.runOnce();
+    const second = worker.runOnce();
+    expect(second).toBe(first);
+    expect(claimEffects).toHaveBeenCalledTimes(1);
+
+    resolveClaim?.([]);
+    await first;
+  });
+
 });
