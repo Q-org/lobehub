@@ -16,7 +16,7 @@ import type {
   NewAgentOperation,
 } from '../schemas/agentOperations';
 import { agentOperations } from '../schemas/agentOperations';
-import type { LobeChatDatabase } from '../type';
+import type { LobeChatDatabase, Transaction } from '../type';
 import { notShareVisitorTopicRef } from '../utils/shareVisitor';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import { findLiveTopicOperations, findScopedOperation } from './agentOperationQueries';
@@ -273,6 +273,23 @@ export class AgentOperationModel {
    * reads back that status. `undefined` when nothing was written.
    */
   async recordCompletion(operationId: string, params: RecordOperationCompletionParams) {
+    return this.db.transaction((tx) => this.recordCompletionInTransaction(tx, operationId, params));
+  }
+
+  /**
+   * Transaction-aware terminal CAS. Callers that need to atomically persist
+   * additional records (for example, an immutable completion event and its
+   * effect rows) can share this transaction. The caller owns commit/rollback.
+   *
+   * The operation row remains the serialization point: lock it before reading
+   * the previous status, then update only an in-flight row or an idempotent
+   * same-status replay. Ownership scoping is identical to recordCompletion().
+   */
+  async recordCompletionInTransaction(
+    tx: Transaction,
+    operationId: string,
+    params: RecordOperationCompletionParams,
+  ) {
     const updates: Partial<NewAgentOperation> = {
       completionReason: params.completionReason,
       status: params.status,
@@ -299,8 +316,7 @@ export class AgentOperationModel {
     if (params.interruption !== undefined) updates.interruption = params.interruption;
     if (params.traceS3Key !== undefined) updates.traceS3Key = params.traceS3Key;
 
-    return this.db.transaction(async (tx) => {
-      // Lock the row before reading its status: two overlapping terminal writes would otherwise
+    // Lock the row before reading its status: two overlapping terminal writes would otherwise
       // both read the status from before either committed, and both look like the first one.
       const [previous] = await tx
         .select({ status: agentOperations.status })
@@ -333,8 +349,7 @@ export class AgentOperationModel {
           trigger: agentOperations.trigger,
         });
 
-      return row && { ...row, previousStatus: previous.status };
-    });
+    return row && { ...row, previousStatus: previous.status };
   }
 
   /**
