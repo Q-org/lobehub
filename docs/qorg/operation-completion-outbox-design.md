@@ -303,3 +303,27 @@ Verified source files:
 - `apps/server/src/services/agentRuntime/hooks/HookDispatcher.ts`
 
 No runtime or schema code was changed. No tests, typecheck, or build were run.
+
+
+### 6.8 Agent-turn hook producer chain and configuration separation (2026-12-24)
+
+This pass moved one layer above createOperation() and identified the immediate producer chain. It narrows the source of the hook array to the execAgent turn parameters, but does not yet prove which external callers may populate that field or what authorization they perform.
+
+- apps/server/src/services/agentRuntime/types.ts defines OperationCreationParams.hooks?: AgentHook[] as an external lifecycle-hook input. The runtime service context binds createOperation as a lower-level operation constructor; it is not the owner of Agent configuration or the authenticated request pipeline.
+- apps/server/src/services/aiAgent/types.ts defines InternalExecAgentParams extends ExecAgentParams and separately declares hooks?: AgentHook[] as external lifecycle hooks. The same interface contains explicitly server-only fields with comments such as “never client-passable”; the inspected hooks declaration itself has no equivalent provenance or authorization contract. Because the base ExecAgentParams comes from @lobechat/types, this declaration alone does not establish whether a public router accepts the field: the public input schema and route mapping must be checked independently.
+- apps/server/src/services/aiAgent/pipeline/execTurn.ts destructures hooks directly from InternalExecAgentParams. It resolves agentConfig through resolveRunAgentConfig() in a separate stage, but passes the destructured hooks value onward as its own field to the operation-start path. In the inspected segment, hooks are not derived from agentConfig, nor are they bound to an agent-config ID or revision.
+- The operation-start parameter bundle forwards hooks to the runtime creation path; createOperation() then performs the already documented serialization/registration. This establishes a parameter pass-through chain: InternalExecAgentParams.hooks -> execAgentTurn() -> operation-start parameters -> OperationCreationParams.hooks -> createOperation().
+- apps/server/src/services/aiAgent/index.ts constructs AiAgentService with user/workspace-scoped models and delegates execution into the extracted pipeline. That service context is useful for ordinary agent access control, but the presence of userId / workspaceId on the service does not itself authorize each outbound destination, header, body, or secret reference.
+- This pass did not establish that persisted Agent/Assistant configuration has a first-class hooks field, that resolveRunAgentConfig() loads such a field, or that a canonical hook CRUD endpoint exists. It also did not establish that a client can set ExecAgentParams.hooks: the public @lobechat/types input contract, router validators, REST request schema, and all service callsites remain to be traced. These are explicit unknowns, not negative proof.
+- The webhookRouteGrant check remains unrelated: it authorizes a specific inbound route capability, not outbound lifecycle callback configuration. Likewise, agent/workspace resolution and share-run authorization do not by themselves prove that an outbound hook destination was approved by the owner or a workspace role.
+
+**Decision:** treat hooks as an independently injected execution parameter until its upstream producer is proven. Do not infer that it is an Agent configuration property, and do not infer that it is client-controlled. Before using it as the source for durable webhook effects, trace every public and internal producer, establish which schemas permit it, and identify the exact actor/role/destination authorization at each entrypoint. If the field is intended to be server-only, enforce that at public request validation and document the trusted injection boundary. If it is intended to be user-configurable, persist it as a separately authorized, versioned configuration resource and pass only an opaque immutable reference into the operation snapshot.
+
+Verified source files:
+- apps/server/src/services/agentRuntime/types.ts
+- apps/server/src/services/aiAgent/types.ts
+- apps/server/src/services/aiAgent/pipeline/execTurn.ts
+- apps/server/src/services/aiAgent/index.ts
+- apps/server/src/services/agentRuntime/AgentRuntimeService/createOperation.ts
+
+No runtime or schema code was changed. No tests, typecheck, or build were run.
