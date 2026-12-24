@@ -327,3 +327,27 @@ Verified source files:
 - apps/server/src/services/agentRuntime/AgentRuntimeService/createOperation.ts
 
 No runtime or schema code was changed. No tests, typecheck, or build were run.
+
+
+### 6.9 Public execAgent boundary and the actual Task lifecycle hook producer (2026-12-24)
+
+This pass resolved the most important open question from §6.8 for the primary tRPC composer entrypoint: arbitrary lifecycle hooks are not part of the public execAgent request contract. The concrete hook producer found in this path is a server-created Task lifecycle integration, not a user-configured outbound webhook destination.
+
+- packages/types/src/agentExecution/index.ts defines the public ExecAgentParams interface. Its complete interface has no hooks property. apps/server/src/routers/lambda/aiAgent/execSchemas.ts defines ExecAgentFieldsSchema / ExecAgentSchema for the tRPC execAgent input; the schema has no hooks field either. The public execAgent mutation validates with ExecAgentSchema, performs workspace-agent and conversation ownership checks, then passes the parsed request to startComposerRun. With the ordinary Zod object schema, unknown input properties are not part of the parsed output; a client-supplied hooks property is therefore not forwarded as a trusted hook configuration by this route.
+- apps/server/src/services/aiAgent/composerRun.ts defines ComposerRunRequest as a Pick of InternalExecAgentParams that deliberately does not include hooks. startComposerRun constructs the internal execAgent call itself. Only when the current topic resolves to an ownable Task run does it inject hooks: createTaskRunHooks(...), alongside the Task run reopen callback. This is server-side conditional injection, not a field copied from the request or Agent config.
+- apps/server/src/services/task/runHooks.ts constructs one fixed onComplete hook with id task-on-complete. Its local handler calls TaskLifecycleService.onTopicComplete using the server-created db/user/workspace scope and event data. Its webhook projection is fixed to the internal path /api/workflows/task/on-topic-complete, QStash delivery, fallback none, and a static body containing task/run identity plus user/workspace IDs. The caller does not supply URL, headers, body, delivery mode, or credential values.
+- runHooks.ts documents the paired producer paths: the Task runner (scheduled, heartbeat and ad-hoc runs) and the composer when a user answers a Task's own conversation. The composer path was directly verified in composerRun.ts. The Task runner implementation still needs its own callsite verification, but the hook factory itself is a fixed server-owned integration.
+- The public tRPC route's workspace-agent and conversation checks authorize the agent run and conversation. They are not authorization for arbitrary webhook destinations; that arbitrary-destination capability is not exposed through this public schema. The Task callback is instead a server-owned workflow endpoint with a server-constructed payload.
+- This finding is scoped to the inspected tRPC execAgent composer path. It does not prove that every REST, bot, cron, task-runner, heterogeneous-provider, or internal service entrypoint uses the same boundary. Nor does it prove that no other internal caller can construct AgentHook[]; the internal runtime API still accepts the generic type.
+
+**Decision update:** do not design a user webhook configuration store as though the current tRPC execAgent input already exposes arbitrary hooks. The concrete producer established here is Task lifecycle, which should remain a server-owned effect with a fixed endpoint and narrowly constructed payload. For Outbox migration, treat this Task hook separately from user-configured webhooks: trace its task lifecycle callback authentication/idempotency and define a durable Task effect contract before registering it. Continue to exclude arbitrary hook snapshots from production Outbox effects until every non-tRPC producer and internal injection boundary has been inventoried.
+
+Verified source files:
+- packages/types/src/agentExecution/index.ts
+- apps/server/src/routers/lambda/aiAgent/execSchemas.ts
+- apps/server/src/routers/lambda/aiAgent/exec.ts
+- apps/server/src/services/aiAgent/composerRun.ts
+- apps/server/src/services/task/runHooks.ts
+- apps/server/src/services/task/runHooks.test.ts
+
+No runtime or schema code was changed. No tests, typecheck, or build were run.
