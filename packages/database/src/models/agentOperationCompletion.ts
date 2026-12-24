@@ -5,7 +5,6 @@ import {
   agentOperationCompletionEffects,
   agentOperationCompletions,
   type AgentOperationCompletionEffectItem,
-  type AgentOperationCompletionEffectStatus,
   type AgentOperationCompletionPayload,
   type AgentOperationCompletionPayloadV1,
   type AgentOperationCompletionItem,
