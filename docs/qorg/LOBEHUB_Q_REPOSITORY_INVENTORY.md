@@ -137,3 +137,48 @@ The following source files were read on the target branch for this inventory:
 - `apps/cli/src/commands/memory.ts`
 
 No local build, test, type-check, migration generation, or runtime acceptance test was executed as part of this source inventory.
+
+
+## 10. Runtime chain audit (source-level, 2026-12-24)
+
+The following paths were traced by reading the current branch source. This improves the earlier inventory, but remains a static source audit; it is not a runtime verification.
+
+### 10.1 Agent Group → Supervisor → group tools
+
+- `apps/server/src/routers/lambda/agentGroup/index.ts` composes dedicated member, transfer, lifecycle, query, visibility, and lock routers.
+- `apps/server/src/routers/lambda/agentGroup/procedures.ts` constructs `AgentGroupRepository`, `AgentGroupService`, `AgentModel`, and `ChatGroupModel` in a workspace-aware TRPC context. Mutations use `agent:update` scoped permission.
+- `members.ts` supports add/remove, batch creation of virtual Agents, and member role/order/enabled updates. Member roles are constrained by `GROUP_MEMBER_ROLES`; group edits additionally check resource permissions in workspace mode.
+- `apps/server/src/services/agentGroup/index.ts` is a service façade over `ChatGroupModel` and `AgentGroupRepository`, including group detail/list, safe deletion/removal, and default-config merging.
+- `packages/builtin-agents/src/agents/group-supervisor/index.ts` mounts GroupManagement and GroupAgentBuilder tools and injects group context into the supervisor prompt. The supervisor is explicitly instructed to coordinate participants, use parallel broadcast vs sequential speak, and only invoke declared participants.
+- `packages/builtin-agents/src/agents/group-agent-builder/index.ts` supplies group member configuration tools.
+
+**Reuse conclusion:** LobeHub already has the group API, workspace permission checks, membership roles, supervisor runtime, and member-builder tool. Q-org should extend orchestration with durable protocol/task references only where needed; it should not create a second team/roster subsystem.
+
+**Not yet proven:** the full tool execution call graph from GroupManagement tools into individual Agent operations, delivery guarantees for those calls, and any durable cross-group delegation semantics.
+
+### 10.2 Agent Inbox → hosted External Agent run → reply
+
+- `apps/server/src/routers/lambda/agentInbox.ts` exposes the owner's overview of a hosted External Agent inbox. The Agent itself uses the REST inbox API and an Agent-scoped inbox key.
+- `apps/server/src/services/agentInbox/entry.ts` identifies hosted External Agents via heterogeneous provider configuration with `delivery: 'inbox'`.
+- `AgentInboxService.assertAgent()` checks Agent ownership, workspace scope, and hosted-inbox configuration on each call; stale/moved/reconnected Agents cannot continue using the old key.
+- Operation-backed runs are stored in `agent_operations` metadata under `externalInbox`. `peekRuns()` is read-only. `listRuns()` marks pending runs as taken and refreshes the operation activity timestamp.
+- `typing()` refreshes the run's activity lease; `reply()` and `decline()` settle the run. Replies are written through a run-scoped `agent:notify` caller bound to that operation, topic, Agent, and user/workspace identity.
+- The service also supports pluggable inbox sources through `@/business/server/agentInboxSources`; those sources own their run IDs and implement peek/list/reply/typing/decline.
+
+**Reuse conclusion:** This is a real hosted-Agent work intake/execution bridge, not merely an inbox list. Its authorization, run scoping, lease/activity behavior, and source adapter interface are reusable. A Q-org canonical-message adapter should implement the source contract or a carefully scoped companion adapter; it must not treat `taken` as a protocol receipt.
+
+**Important distinction:** The separate `agent_inbox_messages` table models source-backed external inbox items (currently designed for mail and additional channels). Hosted External Agent operation inbox runs use `agent_operations.metadata.externalInbox`. These are two related but distinct inbox patterns; do not conflate them.
+
+### 10.3 Task → assignment → run → lifecycle
+
+- `apps/server/src/routers/lambda/task/procedures.ts` constructs workspace-scoped Task/Agent/Topic models and Task/TaskLifecycle services. Mutations are gated by `agent:update`.
+- `apps/server/src/routers/lambda/task/execution.ts` exposes the user-triggered `run` mutation and routes execution through `TaskRunnerService.runTask()`. It also exposes heartbeat, watchdog, topic cancellation/deletion, subtask planning, and ready-subtask dispatch.
+- `apps/server/src/services/taskRunner/index.ts` resolves the task, rejects archived tasks, resolves a fallback Inbox Agent when no Agent assignee exists, checks concurrent/running topic executions, and orchestrates a run with operation provenance and topic execution settings. Manual, schedule, and heartbeat triggers converge on this runner.
+- `apps/server/src/services/task/statusTransitions.ts` owns status changes and cascading side effects. It interrupts active operations when leaving running, defers self-completion/cancellation when the requesting operation is the task's own run, records timestamps/errors, and unlocks dependent work after completion.
+- `packages/database/src/schemas/task.ts` has a LobeHub task primary key, workspace-facing identifier, creator/assignee references, parent-task relationship, lifecycle status, and automation fields.
+
+**Reuse conclusion:** Reuse Task, TaskTopic, operation, TaskRunner, lifecycle, dependency, and scheduler machinery. Q-org's `task_id` must not be directly equated with `tasks.id` or the workspace display identifier until an explicit scoped mapping contract is defined.
+
+### 10.4 Current source audit limits
+
+The code paths above were read from `feat/qorg-message-ledger-db`. No shell commands, unit tests, integration tests, type checks, migration generation, or live runtime flows were executed in this audit. Static code inspection must not be represented as test evidence.
