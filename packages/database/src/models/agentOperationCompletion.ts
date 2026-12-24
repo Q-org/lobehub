@@ -1,5 +1,5 @@
 import { isAgentOperationSettled, type AgentOperationStatus } from '@lobechat/types';
-import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, lte, or, sql } from 'drizzle-orm';
 
 import {
   agentOperationCompletionEffects,
