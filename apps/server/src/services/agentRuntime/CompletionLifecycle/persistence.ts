@@ -259,6 +259,7 @@ export async function persistCompletion(
           deps.workspaceId,
         ).recordCompletion(operationId, {
           operation: operationParams,
+          terminalClaimed,
           payload: {
             agentId: agentId ?? null,
             assistantMessageId:
