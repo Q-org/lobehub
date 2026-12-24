@@ -415,8 +415,96 @@ describe('AgentRuntimeService', () => {
       expect(updateToolMessage).toHaveBeenCalledWith(
         'grp-tool-1',
         expect.objectContaining({
-          content: 'All 2 agent members completed.',
+          content: 'All 2 agent members reached a terminal state (2 succeeded, 0 failed).',
           pluginState: expect.objectContaining({ status: 'completed' }),
+        }),
+      );
+      expect(resumeSpy).toHaveBeenCalled();
+    });
+
+    it('marks the group result as failed when one member fails', async () => {
+      (service as any).serverDB.query = {
+        messages: {
+          findMany: vi.fn().mockResolvedValue([
+            { content: 'success receipt', id: 'anchor-0', role: 'tool' },
+            { content: 'failure receipt', id: 'anchor-1', role: 'tool' },
+          ]),
+        },
+        messagePlugins: {
+          findFirst: vi
+            .fn()
+            .mockResolvedValueOnce({ state: { status: 'completed' } })
+            .mockResolvedValueOnce({ state: { status: 'error' } }),
+        },
+      };
+
+      const won = await service.completeGroupActionMember({
+        anchorMessageId: 'anchor-1',
+        expectedMembers: 2,
+        finalState: { ...memberState, status: 'error' } as any,
+        groupToolMessageId: 'grp-tool-1',
+        mode: 'in_group',
+        onComplete: 'resume',
+        operationId: 'child-2',
+        parentOperationId: 'parent-1',
+        reason: 'error',
+      });
+
+      expect(won).toBe(true);
+      expect(updateToolMessage).toHaveBeenCalledWith(
+        'grp-tool-1',
+        expect.objectContaining({
+          content: 'All 2 agent members reached a terminal state (1 succeeded, 1 failed).',
+          pluginState: expect.objectContaining({
+            failedMembers: 1,
+            status: 'error',
+            succeededMembers: 1,
+          }),
+        }),
+      );
+      const groupResult = updateToolMessage.mock.calls.find(([id]) => id === 'grp-tool-1')?.[1];
+      expect(groupResult).toEqual(
+        expect.objectContaining({
+          pluginState: expect.objectContaining({ status: 'error' }),
+        }),
+      );
+      expect(resumeSpy).toHaveBeenCalled();
+    });
+
+    it('marks the group result as failed when every member fails', async () => {
+      (service as any).serverDB.query = {
+        messages: {
+          findMany: vi.fn().mockResolvedValue([
+            { content: 'failure one', id: 'anchor-0', role: 'tool' },
+            { content: 'failure two', id: 'anchor-1', role: 'tool' },
+          ]),
+        },
+        messagePlugins: {
+          findFirst: vi.fn().mockResolvedValue({ state: { status: 'error' } }),
+        },
+      };
+
+      await service.completeGroupActionMember({
+        anchorMessageId: 'anchor-1',
+        expectedMembers: 2,
+        finalState: { ...memberState, status: 'error' } as any,
+        groupToolMessageId: 'grp-tool-1',
+        mode: 'in_group',
+        onComplete: 'resume',
+        operationId: 'child-2',
+        parentOperationId: 'parent-1',
+        reason: 'error',
+      });
+
+      const groupCall = updateToolMessage.mock.calls.find(([id]) => id === 'grp-tool-1');
+      expect(groupCall?.[1]).toEqual(
+        expect.objectContaining({
+          content: 'All 2 agent members reached a terminal state (0 succeeded, 2 failed).',
+          pluginState: expect.objectContaining({
+            failedMembers: 2,
+            status: 'error',
+            succeededMembers: 0,
+          }),
         }),
       );
       expect(resumeSpy).toHaveBeenCalled();
