@@ -407,4 +407,19 @@ describe('AgentOperationCompletionModel', () => {
     expect(second.leaseToken).not.toBe(first.leaseToken);
   });
 
+  it('does not lease the same pending effect to two concurrent workers', async () => {
+    const effectId = await createPendingEffect('completion-concurrent-claim');
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    const now = new Date('2030-06-05T00:00:00.000Z');
+
+    const claims = await Promise.all([
+      completions.claimEffects({ now, leaseDurationMs: 10_000, limit: 1 }),
+      completions.claimEffects({ now, leaseDurationMs: 10_000, limit: 1 }),
+    ]);
+
+    const claimed = claims.flat();
+    expect(claimed.filter((effect) => effect.id === effectId)).toHaveLength(1);
+    expect(claimed).toHaveLength(1);
+  });
+
 });
