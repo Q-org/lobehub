@@ -466,7 +466,13 @@ export class CompletionLifecycle {
         options?.terminalClaimed,
       );
       if (completionAccepted === false) {
-        log('[%s] Skipping hooks because no durable terminal result was accepted', operationId);
+        log('[%s] Skipping hooks because another terminal owner already won', operationId);
+        return;
+      }
+      if ('retryable' in completionAccepted) {
+        // The database did not prove a terminal winner. Keep the in-process
+        // registration so a redelivery can retry this lifecycle.
+        shouldRetainHooksForRetry = true;
         return;
       }
 
