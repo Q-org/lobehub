@@ -250,6 +250,36 @@ describe('AgentOperationCompletionModel', () => {
         .where(eq(agentOperationCompletions.operationId, 'completion-parked')),
     ).toHaveLength(0);
   });
+  it('records an event when the caller proves it already won the terminal claim', async () => {
+    const operations = new AgentOperationModel(serverDB, userId);
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    await operations.recordStart({ operationId: 'completion-preclaimed-abandon' });
+    expect(
+      await operations.settleStaleRunning(
+        'completion-preclaimed-abandon',
+        new Date(Date.now() + 1_000),
+      ),
+    ).toBe(true);
+
+    const result = await completions.recordCompletion('completion-preclaimed-abandon', {
+      operation: { completionReason: 'lease_expired', completedAt: new Date() },
+      payload: { deliverableText: 'stale run retired' },
+      status: 'abandoned',
+      terminalClaimed: true,
+    });
+
+    expect(result.outcome).toBe('created');
+    expect((await operations.findById('completion-preclaimed-abandon'))?.status).toBe(
+      'abandoned',
+    );
+    expect(
+      await serverDB
+        .select()
+        .from(agentOperationCompletions)
+        .where(eq(agentOperationCompletions.operationId, 'completion-preclaimed-abandon')),
+    ).toHaveLength(1);
+  });
+
   it('claims pending effects and reclaims expired leases with a new fencing token', async () => {
     const effectId = await createPendingEffect('completion-lease-recovery');
     const completions = new AgentOperationCompletionModel(serverDB, userId);
