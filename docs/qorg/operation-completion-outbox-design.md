@@ -351,3 +351,41 @@ Verified source files:
 - apps/server/src/services/task/runHooks.test.ts
 
 No runtime or schema code was changed. No tests, typecheck, or build were run.
+
+
+### 6.10 Task completion callback authentication, replay, and idempotency audit (2026-12-24)
+
+This pass traced the fixed Task lifecycle callback from route registration through its handler, Redis delivery guard, and lifecycle/reconciliation boundary. The callback is authenticated as a QStash-originated request, but its current duplicate-suppression protocol is not a durable, fully fenced idempotency contract.
+
+**Ingress authentication and payload trust**
+- apps/server/src/router-hono/workflows/task/index.ts registers POST /on-topic-complete with qstashAuth(). The parent apps/server/src/router-hono/workflows/index.ts mounts the Task router under /api/workflows/task and applies workflowAuth() to the workflow app. qstashAuth() verifies the Upstash-Signature against the raw request body through verifyQStashSignature(); invalid signatures return 401 before the handler. This is provider-signature authentication, not end-user authentication.
+- The route is therefore not an unauthenticated public callback. However, the handler treats taskId, userId, operationId, and the fallback workspaceId in the signed JSON body as trusted producer claims. When the Task row exists it derives workspaceId from that row; when the row is absent it falls back to body.workspaceId. It does not independently resolve the operation row and prove that operationId belongs to taskId/userId/workspaceId, nor does it perform a separate callback actor authorization check. The trust boundary is the QStash signing key plus the trusted producer that constructed the signed payload.
+- The workflow parent middleware and route-specific qstashAuth are both present in the route stack. workflowAuth() delegates to signature verification when the signing-key pair is unavailable; the Task route also explicitly applies qstashAuth(). Deployment-specific verification behavior should be confirmed in integration tests/configuration before simplifying either layer. The handler unit test mocks the handler dependencies and does not test real signature verification.
+- No handler-level event nonce, immutable delivery ID, or DB-backed replay ledger is visible in onTopicComplete.ts. This does not establish whether QStash itself suppresses a particular replay; the application handler must still be correct under duplicate delivery.
+
+**Current duplicate and retry behavior**
+- The handler calls isRunAlreadySettled() before entering TaskLifecycleService. This is a read-side check over task_topics and task state. It is not an atomic claim: concurrent failed deliveries can both observe an unsettled run and both enter lifecycle processing.
+- Only successful (reason === 'done') deliveries acquire redisService.taskRunDelivery.claim(operationId). Failed/error deliveries do not use that Redis claim at all; they rely solely on the preceding read check. A 409 is returned when the successful-run claim reports in-progress. A completed marker returns 200 and skips lifecycle processing.
+- taskRunDelivery.ts uses SET NX with a 10-minute TTL for the settling lease and a three-day TTL for settled. The claim has no unique fencing token. markSettled() unconditionally overwrites the key, and release() unconditionally deletes it. If a lifecycle execution outlives the lease, a later delivery may acquire a new claim; the stale first execution can then mark the newer claim settled or delete it on failure. There is no lease renewal. Redis unavailability returns 'unavailable', and the handler deliberately proceeds with lifecycle processing without arbitration.
+- The Task lifecycle can perform handoff/brief synthesis, status changes, automation scheduling/fuse updates, follow-up callbacks, and channel delivery. Some sub-effects are best-effort, and the full lifecycle is not enclosed in one transaction. Repeating it can therefore repeat externally visible or non-transactional effects even if a topic row has already been marked terminal.
+- The orphan reconciliation path has a stronger DB-side claim pattern through TaskRunClaimRepo.claim()/release(), while the webhook callback path does not use that claim. isRunAlreadySettled() is a predicate, not the same atomic ownership primitive. The TaskTopicModel.settleRunRow write uses reportedOperationId to stop a superseded operation from taking over a newer run, but this protects run ownership, not duplicate delivery ownership.
+- Existing onTopicComplete.test.ts covers the normal callback, missing Task fallback, already-settled skip, successful-run Redis claim states, release on thrown lifecycle failure, and Redis-unavailable fail-open. It does not cover concurrent error deliveries, lease expiry while a prior owner is still executing, stale-owner markSettled/release, malformed or cross-bound payload identity, nor real QStash signature verification. Tests were inspected, not executed.
+
+**Outbox migration decision and required contract**
+- Do not migrate the current callback by merely wrapping the same handler in a Completion Outbox effect. The present Redis lease is a best-effort transport duplicate guard, not the authoritative terminal winner and not a durable effect receipt.
+- Prefer a DB-owned Task lifecycle receipt keyed by immutable operationId (and a fixed effect key such as task.on-topic-complete), claimed atomically with a fencing token/lease. The claim must cover both success and failure outcomes. Every lifecycle write/effect must either be idempotent under that key or be represented as a separately acknowledged durable effect; a handler-level completion marker must not be written before all required effects are durably accepted.
+- Bind the effect to trusted immutable identity from the originating operation/completion record: operationId, taskId, userId, workspaceId, topicId, terminal reason/status, and the server-owned Task hook version. On delivery, revalidate that the referenced operation/completion belongs to the Task/user/workspace tuple; do not rely on caller-provided taskId/userId/workspaceId alone. Define behavior when the Task or workspace has been deleted.
+- If retaining a lease-based worker, require token-fenced ACK/retry/release and lease renewal; stale owners must not mutate a successor's claim. Redis outage must not silently convert an at-most-once path into concurrent at-least-once execution without a durable DB fence.
+- Keep QStash signature verification at ingress as transport authentication. Add tests for forged signatures, valid duplicate delivery, concurrent success and error delivery, lease expiry/stale owner, Redis outage, operation/task identity mismatch, and crash points between lifecycle writes and effect acknowledgement. Verify any QStash retry/dedup guarantees separately; do not label this path exactly-once.
+
+Verified source files:
+- apps/server/src/router-hono/workflows/index.ts
+- apps/server/src/router-hono/workflows/task/index.ts
+- apps/server/src/router-hono/workflows/middlewares/qstashAuth.ts
+- apps/server/src/router-hono/workflows/task/handlers/onTopicComplete.ts
+- apps/server/src/router-hono/workflows/task/handlers/onTopicComplete.test.ts
+- apps/server/src/services/redis/taskRunDelivery.ts
+- apps/server/src/services/taskLifecycle/reconcile.ts
+- apps/server/src/services/taskLifecycle/index.ts
+
+No runtime or schema code was changed. No tests, typecheck, or build were run.
