@@ -389,3 +389,44 @@ Verified source files:
 - apps/server/src/services/taskLifecycle/index.ts
 
 No runtime or schema code was changed. No tests, typecheck, or build were run.
+
+
+### 6.11 TaskRunClaimRepo versus Completion Outbox leases: atomicity and crash-recovery gap (2026-12-24)
+
+This pass located the actual repository implementation at packages/database/src/repositories/taskRunClaim/index.ts (not under apps/server). It confirms that the orphan sweep uses a database transaction and conditional row update, but also exposes a recovery gap that prevents treating this repository as a durable worker-lease implementation.
+
+**What TaskRunClaimRepo already guarantees**
+- claim(topicId, operationId, status) opens one database transaction, calls TaskTopicModel.claimRunIfRunning(), and — for terminal statuses — calls markTopicEnded() before commit. The conditional UPDATE requires the same topicId, operationId, status='running', and the TaskTopicModel ownership predicate. A newer operation or an already-settled run therefore loses the claim.
+- The run-row transition and topics.completedAt stamp commit or roll back together. packages/database/src/models/__tests__/task.orphanedRuns.test.ts explicitly injects a failing topics UPDATE and asserts that the task_topics row remains running and completedAt remains null. This is a meaningful atomicity property and a reusable pattern for DB-owned state transitions.
+- release(topicId, operationId, fromStatus) also uses one transaction: it conditionally reopens only the row still owned by that operation and in the expected status, then clears topics.completedAt. This prevents a different operation that has taken over the row from being reopened.
+- The repository is scoped with userId and optional workspaceId, and TaskTopicModel applies that ownership predicate to both claim and release.
+
+**What it does not guarantee**
+- This is a business-row state transition, not a separate processing lease. There is no claim ID, lease token, expiresAt, heartbeat/renewal, attempts counter, or reclaim query for a claim whose process disappeared.
+- The claim writes a terminal task_topics status before TaskLifecycleService.onTopicComplete() performs the rest of the lifecycle. The orphan finder only selects running task-topic rows; the tests explicitly assert that already-settled rows are ignored. If the process crashes after claim commits but before the lifecycle completes, the exception handler cannot call release(), and the next orphan sweep will not rediscover that row. The Task may remain running with a terminal run row until another delivery or repair path happens to converge it.
+- The explicit rollback test covers a database failure inside claim() itself (the topic stamp), not a process crash after claim() has committed. The latter is a distinct failure window and is not covered by the current tests.
+- release() is guarded by operationId and expected business status, not by a unique claim token. It is adequate for the current single-owner catch-and-hand-back flow, but it is not a general stale-worker fencing primitive. A durable effect worker must fence ACK, retry, release, and lease extension with the exact claim token and an unexpired lease, as the Completion Outbox repository does for effect rows.
+- TaskRunClaimRepo does not make the multi-step TaskLifecycleService idempotent. Handoff/brief synthesis, status transitions, automation fuse updates, notifications, callbacks, and Channel delivery remain outside the claim transaction and need their own idempotency/effect boundaries.
+
+**Comparison with Completion Outbox worker primitives**
+- TaskRunClaimRepo provides a useful template for conditional ownership checks and grouping multiple DB writes in one transaction. It should not be copied as the Outbox effect claim implementation.
+- agent_operation_completion_effects already has a separate processing state, attempts, availableAt, lockedUntil, and UUID lease token. claimEffects() can reclaim expired processing rows; acknowledgeEffect(), retryEffect(), and extendEffectLease() require the matching unexpired token. This is the right shape for recoverable background work, subject to worker scheduling and handler idempotency.
+- A Task lifecycle effect should therefore have its own durable receipt/effect row keyed by immutable operation/completion identity and effectKey. Claiming the effect must not prematurely mutate task_topics to terminal as a substitute for recording that the lifecycle work is in progress. The TaskTopic transition can be one idempotent effect step, committed with its receipt/ACK where possible, while non-transactional external effects remain independently retryable.
+
+**Implementation direction**
+1. Keep TaskRunClaimRepo as the guarded DB primitive for the existing orphan reconciliation path; do not silently change its business semantics while the lifecycle recovery design is being approved.
+2. For the Outbox-backed Task lifecycle, create or reuse a durable effect record with claim token, lease expiry, attempt count, retry scheduling, and dead-letter state. Bind it to the completion event's immutable operationId and server-owned Task effect version.
+3. Make the effect handler idempotent at each DB boundary. Where Task topic/task state changes and effect acknowledgement share the same database, commit them in one transaction. For channel posts, notifications, and callbacks, use downstream idempotency keys or separate durable effects; do not claim exactly-once delivery.
+4. Add crash-injection tests at: before effect claim; after claim commit; after task_topics transition; after each Task DB transition; after external acceptance but before ACK; and during lease expiry/takeover. Assert that a restarted worker can recover without losing the Task or duplicating irreversible effects.
+5. Add a repair path for legacy/in-flight rows that are already terminal in task_topics while their Task remains running. Do not rely solely on the current orphan finder, because its eligibility predicate intentionally excludes terminal run rows.
+
+Verified source files:
+- packages/database/src/repositories/taskRunClaim/index.ts
+- packages/database/src/models/taskTopic.ts
+- packages/database/src/models/task/queries.ts
+- packages/database/src/models/__tests__/task.orphanedRuns.test.ts
+- packages/database/src/services/agentOperationCompletion.ts (Completion Outbox DB lease primitives, previously audited)
+- apps/server/src/services/taskLifecycle/reconcile.ts
+- apps/server/src/services/taskLifecycle/index.ts
+
+No runtime or schema code was changed. No tests, typecheck, or build were run.
