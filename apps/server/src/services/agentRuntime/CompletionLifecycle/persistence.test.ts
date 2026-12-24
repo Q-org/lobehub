@@ -39,7 +39,7 @@ describe('CompletionLifecycle durable producer', () => {
       },
       operationId,
       {
-        createdAt: new Date('2030-01-01T00:00:00.000Z'),
+        createdAt: new Date(),
         cost: { total: 0.25 },
         messages: [
           { content: 'Summarize the result', role: 'user' },
