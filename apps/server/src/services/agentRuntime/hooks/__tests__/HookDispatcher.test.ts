@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deliverWebhook, HookDispatcher } from '../HookDispatcher';
 import type { AgentHook, AgentHookEvent } from '../types';
 
+vi.mock('@/libs/qstash', () => ({
+  OtelQstashClient: class {
+    publishJSON = mockPublishJSON;
+  },
+}));
 vi.mock('@/database/models/user', () => ({
   UserModel: { getEmailsByIds: async () => [] },
 }));
@@ -193,6 +198,48 @@ describe('HookDispatcher', () => {
           body: expect.any(String),
         }),
       );
+    });
+
+    it('uses a stable QStash deduplication key for terminal hook retries', async () => {
+      const originalToken = process.env.QSTASH_TOKEN;
+      process.env.QSTASH_TOKEN = 'test-token';
+      mockPublishJSON.mockReset().mockResolvedValue({ messageId: 'msg-1' });
+      try {
+        dispatcher.register(operationId, [
+          {
+            id: 'terminal-hook',
+            type: 'onComplete',
+            webhook: {
+              delivery: 'qstash',
+              fallback: 'none',
+              url: 'https://example.com/hook',
+            },
+          },
+        ]);
+        await dispatcher.dispatch(
+          operationId,
+          'onComplete',
+          makeEvent(),
+          dispatcher.getSerializedHooks(operationId),
+        );
+        expect(mockPublishJSON).toHaveBeenCalledWith(
+          expect.objectContaining({
+            deduplicationId: expect.any(String),
+            url: 'https://example.com/hook',
+          }),
+        );
+        const firstId = mockPublishJSON.mock.calls[0][0].deduplicationId;
+        await dispatcher.dispatch(
+          operationId,
+          'onComplete',
+          makeEvent(),
+          dispatcher.getSerializedHooks(operationId),
+        );
+        expect(mockPublishJSON.mock.calls[1][0].deduplicationId).toBe(firstId);
+      } finally {
+        if (originalToken === undefined) delete process.env.QSTASH_TOKEN;
+        else process.env.QSTASH_TOKEN = originalToken;
+      }
     });
 
     it('should merge webhook.body into payload', async () => {
