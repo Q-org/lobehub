@@ -16,6 +16,21 @@ import { AgentOperationCompletionModel } from '../agentOperationCompletion';
 const serverDB: LobeChatDatabase = await getTestDB();
 const userId = 'agent-operation-completion-test-user';
 
+
+const createPendingEffect = async (operationId: string, effectKey = 'notify:user') => {
+  const operations = new AgentOperationModel(serverDB, userId);
+  const completions = new AgentOperationCompletionModel(serverDB, userId);
+  await operations.recordStart({ operationId });
+  const result = await completions.recordCompletion(operationId, {
+    operation: { completionReason: 'done', completedAt: new Date() },
+    payload: {},
+    effects: [{ effectKey, effectType: 'notify', payload: { destination: 'inbox' } }],
+    status: 'done',
+  });
+  if (result.outcome !== 'created') throw new Error('Expected completion event creation');
+  return result.effects[0].id;
+};
+
 beforeEach(async () => {
   await serverDB.delete(users);
   await serverDB.insert(users).values({ id: userId });
@@ -235,4 +250,161 @@ describe('AgentOperationCompletionModel', () => {
         .where(eq(agentOperationCompletions.operationId, 'completion-parked')),
     ).toHaveLength(0);
   });
+  it('claims pending effects and reclaims expired leases with a new fencing token', async () => {
+    const effectId = await createPendingEffect('completion-lease-recovery');
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    const start = new Date('2026-06-01T00:00:00.000Z');
+
+    const [first] = await completions.claimEffects({
+      now: start,
+      leaseDurationMs: 1_000,
+      limit: 1,
+    });
+    expect(first.id).toBe(effectId);
+    expect(first.status).toBe('processing');
+    expect(first.attempts).toBe(1);
+    expect(first.leaseToken).toBeTruthy();
+
+    const reclaimedAt = new Date(start.getTime() + 1_001);
+    const [second] = await completions.claimEffects({
+      now: reclaimedAt,
+      leaseDurationMs: 5_000,
+      limit: 1,
+    });
+    expect(second.id).toBe(effectId);
+    expect(second.status).toBe('processing');
+    expect(second.attempts).toBe(2);
+    expect(second.leaseToken).not.toBe(first.leaseToken);
+
+    expect(
+      await completions.acknowledgeEffect({
+        effectId,
+        leaseToken: first.leaseToken!,
+        now: reclaimedAt,
+      }),
+    ).toBe(false);
+    expect(
+      await completions.acknowledgeEffect({
+        effectId,
+        leaseToken: second.leaseToken!,
+        now: reclaimedAt,
+      }),
+    ).toBe(true);
+    const [completed] = await serverDB
+      .select()
+      .from(agentOperationCompletionEffects)
+      .where(eq(agentOperationCompletionEffects.id, effectId));
+    expect(completed.status).toBe('completed');
+    expect(completed.leaseToken).toBeNull();
+  });
+
+  it('rejects acknowledgement after lease expiry even before another worker reclaims it', async () => {
+    const effectId = await createPendingEffect('completion-expired-ack');
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    const start = new Date('2026-06-02T00:00:00.000Z');
+    const [claim] = await completions.claimEffects({
+      now: start,
+      leaseDurationMs: 1_000,
+      limit: 1,
+    });
+
+    expect(
+      await completions.acknowledgeEffect({
+        effectId,
+        leaseToken: claim.leaseToken!,
+        now: new Date(start.getTime() + 1_001),
+      }),
+    ).toBe(false);
+  });
+
+  it('retries with exponential backoff and dead-letters after the attempt budget', async () => {
+    const effectId = await createPendingEffect('completion-retry-backoff');
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    const start = new Date('2026-06-03T00:00:00.000Z');
+    const [first] = await completions.claimEffects({
+      now: start,
+      leaseDurationMs: 10_000,
+      limit: 1,
+    });
+
+    expect(
+      await completions.retryEffect({
+        effectId,
+        leaseToken: first.leaseToken!,
+        error: 'temporary failure',
+        now: new Date(start.getTime() + 100),
+        baseBackoffMs: 1_000,
+        maxAttempts: 2,
+      }),
+    ).toBe(true);
+
+    const [pending] = await serverDB
+      .select()
+      .from(agentOperationCompletionEffects)
+      .where(eq(agentOperationCompletionEffects.id, effectId));
+    expect(pending.status).toBe('pending');
+    expect(pending.availableAt.getTime()).toBeGreaterThan(start.getTime() + 100);
+    expect(pending.lastError).toBe('temporary failure');
+
+    expect(
+      await completions.claimEffects({
+        now: new Date(start.getTime() + 500),
+        leaseDurationMs: 10_000,
+        limit: 1,
+      }),
+    ).toHaveLength(0);
+
+    const [second] = await completions.claimEffects({
+      now: pending.availableAt,
+      leaseDurationMs: 10_000,
+      limit: 1,
+    });
+    expect(second.attempts).toBe(2);
+    expect(
+      await completions.retryEffect({
+        effectId,
+        leaseToken: second.leaseToken!,
+        error: 'retry budget exhausted',
+        now: new Date(pending.availableAt.getTime() + 100),
+        baseBackoffMs: 1_000,
+        maxAttempts: 2,
+      }),
+    ).toBe(true);
+
+    const [dead] = await serverDB
+      .select()
+      .from(agentOperationCompletionEffects)
+      .where(eq(agentOperationCompletionEffects.id, effectId));
+    expect(dead.status).toBe('dead');
+    expect(dead.leaseToken).toBeNull();
+    expect(dead.lockedUntil).toBeNull();
+    expect(dead.lastError).toBe('retry budget exhausted');
+  });
+
+  it('does not let a stale lease owner retry after another worker has reclaimed the effect', async () => {
+    const effectId = await createPendingEffect('completion-stale-retry');
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    const start = new Date('2026-06-04T00:00:00.000Z');
+    const [first] = await completions.claimEffects({
+      now: start,
+      leaseDurationMs: 1_000,
+      limit: 1,
+    });
+    const [second] = await completions.claimEffects({
+      now: new Date(start.getTime() + 1_001),
+      leaseDurationMs: 10_000,
+      limit: 1,
+    });
+
+    expect(
+      await completions.retryEffect({
+        effectId,
+        leaseToken: first.leaseToken!,
+        error: 'stale worker error',
+        now: new Date(start.getTime() + 1_002),
+      }),
+    ).toBe(false);
+    expect(second.leaseToken).not.toBe(first.leaseToken);
+  });
+
 });
