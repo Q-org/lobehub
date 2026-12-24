@@ -1,0 +1,133 @@
+# Agent Operation Completion Outbox — Implementation Design
+
+- Status: Proposed design
+- Date: 2026-12-24
+- Parent decision: [ADR 0003](./adr/0003-durable-operation-completion-recovery.md)
+- Scope: `Q-org/lobehub` on `feat/qorg-message-ledger-db`
+
+## 1. Findings from repository reuse audit
+
+This design deliberately reuses two existing PostgreSQL delivery implementations:
+
+| Existing implementation | Reusable contract | What completion needs to add |
+|---|---|---|
+| `packages/database/src/schemas/ftsSearchSyncOutbox.ts` + `packages/database/src/repositories/ftsSearchSyncOutbox/index.ts` | `available_at`, `attempts`, `locked_until`, bounded retry/backoff, lease-expiry recovery, `FOR UPDATE SKIP LOCKED`, exact lease fencing, dead-letter visibility | Immutable operation completion identity and a durable replay payload / effect ledger |
+| `packages/database/src/schemas/qorgMessage.ts` (`qorg_message_deliveries`) | Per-recipient delivery identity, status, attempts, availability, lease token, sent/failed timestamps and error | Per-effect completion identity rather than per-recipient identity |
+
+Do not introduce a second queue abstraction or Redis-only retry list. Reuse the SQL claim/lease/fencing approach and repository test conventions from FTS Search Sync, but do not copy its coalescing semantics: completion events are immutable and must never be overwritten by a newer revision for the same operation.
+
+## 2. Existing completion transaction boundary
+
+Current source facts:
+
+- `AgentOperationModel.recordCompletion()` in `packages/database/src/models/agentOperation.ts` opens its own `this.db.transaction()`, locks the operation row with `FOR UPDATE`, validates the allowed prior status, and returns the previous status plus operation provenance.
+- `CompletionLifecycle.persistCompletion()` in `apps/server/src/services/agentRuntime/CompletionLifecycle/persistence.ts` calls that method, then performs other persistence/projection work. It currently cannot atomically insert a completion outbox row alongside the terminal CAS because the model owns the transaction boundary.
+- `CompletionLifecycle.dispatchHooks()` in `apps/server/src/services/agentRuntime/CompletionLifecycle/index.ts` performs a long sequence after terminal persistence: intervention handling, thread settlement, run-slot and fee settlement, hook dispatch, user recall, verify-card / verify scheduling, file-work registration, and error-message updates.
+- `completeOperation()` currently returns `Promise<void>`; a retryable persistence result is consumed inside `dispatchHooks()` and is invisible to the caller.
+- `state.host.hooks` is used by hook dispatch. In queue mode serialized hooks can be supplied to synthetic completion input, while in-process state may carry richer runtime-only data. A durable worker cannot assume either an in-memory hook registration or a Redis snapshot will still exist.
+
+Therefore, the first implementation change must extract a transaction-aware terminal CAS primitive. It must accept the caller's Drizzle transaction (or a transaction-scoped repository) and return the same winner/provenance information. Keep a convenience wrapper for existing callers if needed, but the completion persistence boundary must own the transaction that includes both the CAS and outbox insert.
+
+## 3. Proposed durable records
+
+Prefer one immutable completion event plus per-effect delivery rows. This separates the terminal winner from independently retryable side effects.
+
+### 3.1 `agent_operation_completions`
+
+One row per winning terminal transition:
+
+- `id`: UUID primary key.
+- `operation_id`: FK to `agent_operations.id`; unique for the terminal completion event. Parked states are excluded unless a separately named park event is explicitly required.
+- `terminal_status`, `completion_reason`: canonical winning outcome.
+- `user_id`, `workspace_id`, `topic_id`, `thread_id`, `agent_id`, `parent_operation_id`: scoped immutable provenance needed by consumers.
+- `payload_version`: integer for forward-compatible payload decoding.
+- `payload`: JSONB containing only the minimum immutable lifecycle snapshot required to replay the defined effects.
+- `created_at`, `updated_at`.
+
+The operation CAS and completion event insert MUST commit or roll back together. A conflicting terminal callback must not create a second event. A same-status replay must return the existing event identity rather than overwrite its original payload.
+
+### 3.2 `agent_operation_completion_effects`
+
+One row per required or explicitly retryable effect:
+
+- `id`: UUID primary key.
+- `completion_id`: FK to `agent_operation_completions.id`.
+- `effect_key`: stable semantic name, e.g. `on_complete_hook:<hook-id>`, `on_error_hook:<hook-id>`, `thread_settlement`, `verify_schedule`.
+- `status`: `pending | delivered | dead`.
+- `attempts`, `available_at`, `locked_until`, `lease_token`.
+- `delivered_at`, `dead_at`, `last_error`.
+- Unique constraint on `(completion_id, effect_key)`; claim and settlement indexes following the FTS outbox pattern.
+
+If a separate effect table is not justified by the first narrow slice, a single outbox row may be used initially only if the worker can persist per-effect progress without replaying already successful non-idempotent effects. Do not ship a one-row all-or-nothing dispatcher that repeats every side effect after a partial failure.
+
+## 4. Replay payload and secret handling
+
+The payload must be sufficient to rebuild a deterministic completion event after Redis and process memory are gone. It should include stable identifiers and the final user-facing event fields needed by consumers, not a copy of the entire runtime snapshot by default.
+
+Before implementation, audit each field currently read by `buildLifecycleEvent()`, `hookDispatcher.dispatch()`, recall, verify, and file-work registration. Classify each as:
+
+1. Reconstructible from durable database rows.
+2. Safe and necessary to snapshot into the completion payload.
+3. Runtime-only and therefore not eligible for durable replay without a separate persistence change.
+
+Serialized hooks require special handling. Hook configuration may contain inline authorization headers (the existing `recordStart()` code explicitly avoids logging these). Do not duplicate credentials into an unprotected JSONB payload or logs. Prefer durable hook identity plus a protected credential reference; if current hook definitions only exist in runtime state, add an encrypted/versioned representation with strict access controls and retention policy before claiming restart-safe hook delivery.
+
+Payload schema changes must be versioned. A worker must fail closed on an unknown payload version and surface it as an actionable dead letter rather than silently skipping effects.
+
+## 5. Effect classification before worker implementation
+
+The current lifecycle mixes required external delivery, durable database projection, and best-effort work. They must not share one retry policy.
+
+| Current effect | Initial classification | Required safety property |
+|---|---|---|
+| Critical `hookDispatcher` delivery | Required / retryable | Stable hook identity, provider idempotency key or durable receipt, bounded retry and dead-letter alert |
+| Terminal operation row | Authoritative, not a worker effect | CAS winner and completion event atomic in one DB transaction |
+| Thread settlement and topic running/usage projection | Durable projection | Conditional ownership checks; replay must converge without regressing a newer run |
+| Run-slot release and fee settlement | Required accounting / resource effects | Existing operation-key idempotency must be proven or added before replay |
+| Verify schedule / verify card | Required handoff with independent durable state | Reuse verify-run uniqueness and schedule deduplication; worker must distinguish already scheduled from failed |
+| Agent Signal event / user recall | Best-effort or separately retryable product delivery | Explicit product SLO; no accidental blocking of terminal truth |
+| File Work registration | Durable projection | Reuse existing source identity and idempotency; do not duplicate Works |
+| Error-message update | Durable projection | Conditional update keyed by operation/message identity |
+
+This table is a starting classification, not proof that every effect already satisfies the stated idempotency property. Each existing implementation must be inspected and tested before moving it to a retrying worker.
+
+## 6. Transaction and worker sequence
+
+1. Build and validate the immutable completion payload while the caller still has the authoritative state.
+2. Begin one database transaction.
+3. Lock and validate the operation row using the existing terminal CAS rules.
+4. If another terminal owner won, return the durable winner and do not enqueue this caller's effects.
+5. If this call wins, write the terminal operation row, completion event, and the initial effect rows in the same transaction.
+6. Commit. Only now may the producer release transient runtime resources or discard trace partials.
+7. Worker claims effect rows using `FOR UPDATE SKIP LOCKED`, increments attempts, assigns an unguessable lease token and expiry, then commits the claim.
+8. Execute one effect outside the claim transaction.
+9. Acknowledge or retry using `completion_id + effect_key + lease_token` fencing. A stale worker cannot settle a newer lease.
+10. A recovery sweep reclaims expired leases. Exhausted or permanent failures become visible dead letters with redacted error summaries.
+
+Do not hold a database transaction open while making HTTP/webhook calls.
+
+## 7. Narrow implementation order
+
+1. **Payload audit only**: document every field read by the current completion lifecycle and prove which are durable/reconstructible. No schema change yet.
+2. **Transaction primitive**: make the existing operation terminal CAS transaction-aware; add DB concurrency tests proving only one winner.
+3. **Schema + repository**: add completion event/effect tables, indexes, unique constraints, claim/ack/retry methods, and repository tests for competing workers, lease expiry, stale lease fencing, retry backoff, and dead letters.
+4. **Worker**: add one bounded drain service and an explicit runtime/cron/queue trigger. Ensure both QStash and local deployments can invoke it; do not depend on an HTTP request staying alive.
+5. **First effect migration**: move only one well-understood idempotent effect at a time, starting with a critical webhook path after its provider idempotency contract is verified.
+6. **Lifecycle integration**: change callers to distinguish `durably_enqueued`, `already_won`, and `retryable_not_enqueued`. A terminal producer may acknowledge only after durable enqueue; it must not treat a swallowed retryable result as success.
+7. **Remove process-local recovery assumptions** only after restart and partial-effect replay tests pass.
+
+## 8. Required tests and acceptance
+
+- Two concurrent terminal callbacks with different statuses: exactly one operation winner and exactly one completion event.
+- Same terminal callback replay: returns the same completion event without replacing the immutable payload.
+- Transaction rollback: neither terminal status nor completion event/effects remain committed.
+- Two workers claim concurrently: no effect is concurrently owned by both.
+- Expired lease and stale worker: only the current lease token can acknowledge/retry.
+- Crash after external delivery but before acknowledgement: provider idempotency or consumer receipt prevents duplicate effect.
+- Crash after some effects succeeded: only pending effects replay.
+- Redis unavailable / process restart: worker can reconstruct all required effect inputs from durable rows.
+- Secret redaction: hook credentials never appear in logs, telemetry, dead-letter summaries, or unprotected payloads.
+- Parked statuses: async-tool/client parks do not create terminal completion events; human-intervention park behavior remains explicit and tested.
+- QStash and local mode: both reach the same durable worker contract without re-running an Agent step.
+
+No schema, migration, runtime worker, or test changes are made by this design note.
