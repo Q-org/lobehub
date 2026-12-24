@@ -82,6 +82,8 @@ export const agentOperationCompletionEffects = pgTable(
       .notNull(),
     effectKey: text('effect_key').notNull(),
     effectType: text('effect_type').notNull(),
+    /** Minimal, versioned effect arguments; never store credentials or raw runtime state. */
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
     status: text('status')
       .$type<AgentOperationCompletionEffectStatus>()
       .default('pending')
