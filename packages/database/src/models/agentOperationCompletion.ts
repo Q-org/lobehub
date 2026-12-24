@@ -31,6 +31,12 @@ export interface RecordDurableOperationCompletionParams {
   payload: Omit<AgentOperationCompletionPayloadV1, 'userId' | 'workspaceId'>;
   /** Duplicate keys are rejected rather than silently selecting one payload. */
   effects?: CompletionEffectInput[];
+  /**
+   * The caller already won a separate terminal CAS (for example, stale-run
+   * abandonment). Only that explicit winner may create the missing event for
+   * an already-terminal row; ordinary late callbacks cannot synthesize one.
+   */
+  terminalClaimed?: boolean;
   operation: Omit<RecordOperationCompletionParams, 'status'>;
   status: AgentOperationTerminalStatus;
 }
@@ -310,7 +316,7 @@ export class AgentOperationCompletionModel {
         .where(eq(agentOperationCompletions.operationId, operationId))
         .limit(1);
 
-      if (!existing) {
+      if (!existing && !params.terminalClaimed) {
         // Legacy terminal rows predate the outbox. A later callback cannot safely
         // reconstruct the original event, so leave the row untouched.
         return {
@@ -319,7 +325,8 @@ export class AgentOperationCompletionModel {
         };
       }
 
-      const effects = await tx
+      if (existing) {
+        const effects = await tx
         .select()
         .from(agentOperationCompletionEffects)
         .where(eq(agentOperationCompletionEffects.completionId, existing.id));
