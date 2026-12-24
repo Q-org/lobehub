@@ -1,10 +1,11 @@
 import { isAgentOperationSettled, type AgentOperationStatus } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 
 import {
   agentOperationCompletionEffects,
   agentOperationCompletions,
   type AgentOperationCompletionEffectItem,
+  type AgentOperationCompletionEffectStatus,
   type AgentOperationCompletionPayload,
   type AgentOperationCompletionPayloadV1,
   type AgentOperationCompletionItem,
@@ -34,6 +35,34 @@ export interface RecordDurableOperationCompletionParams {
   operation: Omit<RecordOperationCompletionParams, 'status'>;
   status: AgentOperationTerminalStatus;
 }
+
+
+export interface ClaimCompletionEffectsParams {
+  /** Maximum number of effects to lease in one transaction. */
+  limit?: number;
+  /** Lease duration; defaults to 60 seconds. */
+  leaseDurationMs?: number;
+  /** Injectable clock for deterministic tests and worker scheduling. */
+  now?: Date;
+}
+
+export interface SettleCompletionEffectParams {
+  effectId: string;
+  leaseToken: string;
+  now?: Date;
+}
+
+export interface RetryCompletionEffectParams extends SettleCompletionEffectParams {
+  error: string;
+  maxAttempts?: number;
+  /** Base delay; exponential backoff is capped at one hour. */
+  baseBackoffMs?: number;
+}
+
+const DEFAULT_EFFECT_LEASE_MS = 60_000;
+const DEFAULT_EFFECT_MAX_ATTEMPTS = 8;
+const MAX_EFFECT_BACKOFF_MS = 60 * 60 * 1000;
+const MAX_EFFECT_ERROR_LENGTH = 2_000;
 
 export type RecordDurableOperationCompletionResult =
   | {
@@ -76,6 +105,134 @@ export class AgentOperationCompletionModel {
     params: RecordDurableOperationCompletionParams,
   ): Promise<RecordDurableOperationCompletionResult> {
     return this.db.transaction((tx) => this.recordCompletionInTransaction(tx, operationId, params));
+  }
+
+
+  /**
+   * Claim pending work or reclaim an expired lease. Row locks are held only
+   * while assigning fresh fencing tokens; handlers must run after this returns.
+   */
+  async claimEffects(
+    params: ClaimCompletionEffectsParams = {},
+  ): Promise<AgentOperationCompletionEffectItem[]> {
+    const now = params.now ?? new Date();
+    const limit = Math.max(1, Math.min(params.limit ?? 10, 100));
+    const leaseDurationMs = Math.max(1_000, params.leaseDurationMs ?? DEFAULT_EFFECT_LEASE_MS);
+    const lockedUntil = new Date(now.getTime() + leaseDurationMs);
+
+    return this.db.transaction(async (tx) => {
+      const candidates = await tx
+        .select({ id: agentOperationCompletionEffects.id })
+        .from(agentOperationCompletionEffects)
+        .where(
+          and(
+            or(
+              and(
+                eq(agentOperationCompletionEffects.status, 'pending'),
+                lte(agentOperationCompletionEffects.availableAt, now),
+              ),
+              and(
+                eq(agentOperationCompletionEffects.status, 'processing'),
+                lte(agentOperationCompletionEffects.lockedUntil, now),
+              ),
+            ),
+          ),
+        )
+        .orderBy(asc(agentOperationCompletionEffects.availableAt), asc(agentOperationCompletionEffects.createdAt))
+        .limit(limit)
+        .for('update', { skipLocked: true });
+
+      const claimed: AgentOperationCompletionEffectItem[] = [];
+      for (const candidate of candidates) {
+        const [row] = await tx
+          .update(agentOperationCompletionEffects)
+          .set({
+            attempts: sql`${agentOperationCompletionEffects.attempts} + 1`,
+            leaseToken: sql`gen_random_uuid()`,
+            lockedUntil,
+            status: 'processing',
+            updatedAt: now,
+          })
+          .where(eq(agentOperationCompletionEffects.id, candidate.id))
+          .returning();
+        if (row) claimed.push(row);
+      }
+      return claimed;
+    });
+  }
+
+  /** Complete only while the caller still owns an unexpired lease. */
+  async acknowledgeEffect(params: SettleCompletionEffectParams): Promise<boolean> {
+    const now = params.now ?? new Date();
+    const [row] = await this.db
+      .update(agentOperationCompletionEffects)
+      .set({
+        completedAt: now,
+        lastError: null,
+        leaseToken: null,
+        lockedUntil: null,
+        status: 'completed',
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(agentOperationCompletionEffects.id, params.effectId),
+          eq(agentOperationCompletionEffects.status, 'processing'),
+          eq(agentOperationCompletionEffects.leaseToken, params.leaseToken),
+          sql`${agentOperationCompletionEffects.lockedUntil} > ${now}`,
+        ),
+      )
+      .returning({ id: agentOperationCompletionEffects.id });
+    return Boolean(row);
+  }
+
+  /**
+   * Release a valid lease with bounded exponential backoff, or dead-letter it
+   * after the configured attempt budget. Expired/stale workers cannot settle.
+   */
+  async retryEffect(params: RetryCompletionEffectParams): Promise<boolean> {
+    const now = params.now ?? new Date();
+    const maxAttempts = Math.max(1, params.maxAttempts ?? DEFAULT_EFFECT_MAX_ATTEMPTS);
+    const baseBackoffMs = Math.max(1_000, params.baseBackoffMs ?? 1_000);
+    const [current] = await this.db
+      .select({
+        attempts: agentOperationCompletionEffects.attempts,
+      })
+      .from(agentOperationCompletionEffects)
+      .where(
+        and(
+          eq(agentOperationCompletionEffects.id, params.effectId),
+          eq(agentOperationCompletionEffects.status, 'processing'),
+          eq(agentOperationCompletionEffects.leaseToken, params.leaseToken),
+          sql`${agentOperationCompletionEffects.lockedUntil} > ${now}`,
+        ),
+      )
+      .limit(1);
+    if (!current) return false;
+
+    const dead = current.attempts >= maxAttempts;
+    const exponent = Math.min(Math.max(current.attempts - 1, 0), 20);
+    const delay = Math.min(baseBackoffMs * 2 ** exponent, MAX_EFFECT_BACKOFF_MS);
+    const [row] = await this.db
+      .update(agentOperationCompletionEffects)
+      .set({
+        availableAt: dead ? now : new Date(now.getTime() + delay),
+        lastError: params.error.slice(0, MAX_EFFECT_ERROR_LENGTH),
+        leaseToken: null,
+        lockedUntil: null,
+        status: dead ? 'dead' : 'pending',
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(agentOperationCompletionEffects.id, params.effectId),
+          eq(agentOperationCompletionEffects.status, 'processing'),
+          eq(agentOperationCompletionEffects.leaseToken, params.leaseToken),
+          sql`${agentOperationCompletionEffects.lockedUntil} > ${now}`,
+        ),
+      )
+      .returning({ id: agentOperationCompletionEffects.id });
+    return Boolean(row);
   }
 
   /** Caller-owned transaction variant for producers that already hold a DB transaction. */
