@@ -1,4 +1,5 @@
 import { isAgentOperationSettled, type AgentOperationStatus } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
 
 import {
   agentOperationCompletionEffects,
@@ -94,16 +95,6 @@ export class AgentOperationCompletionModel {
     operationId: string,
     params: RecordDurableOperationCompletionParams,
   ): Promise<RecordDurableOperationCompletionResult> {
-    if (params.payload.userId !== undefined && params.payload.userId !== this.userId) {
-      throw new Error('Completion payload userId must match the operation owner');
-    }
-    if (
-      params.payload.workspaceId !== undefined &&
-      params.payload.workspaceId !== (this.workspaceId ?? null)
-    ) {
-      throw new Error('Completion payload workspaceId must match the operation workspace');
-    }
-
     const settled = await this.operationModel.recordCompletionInTransaction(tx, operationId, {
       ...params.operation,
       status: params.status,
@@ -123,7 +114,7 @@ export class AgentOperationCompletionModel {
       const [existing] = await tx
         .select()
         .from(agentOperationCompletions)
-        .where((await import('drizzle-orm')).eq(agentOperationCompletions.operationId, operationId))
+        .where(eq(agentOperationCompletions.operationId, operationId))
         .limit(1);
 
       if (!existing) {
@@ -138,7 +129,7 @@ export class AgentOperationCompletionModel {
       const effects = await tx
         .select()
         .from(agentOperationCompletionEffects)
-        .where((await import('drizzle-orm')).eq(agentOperationCompletionEffects.completionId, existing.id));
+        .where(eq(agentOperationCompletionEffects.completionId, existing.id));
 
       return {
         completion: existing,
