@@ -270,7 +270,12 @@ export async function persistCompletion(
       if (operation) durableStatus = operation.status;
     }
   } catch (error) {
-    log('[%s] Failed to persist operation completion (non-fatal): %O', operationId, error);
+    log('[%s] Failed to persist operation completion; terminal hooks will be skipped: %O', operationId, error);
+    // A database error is not the same as a missing start row. We cannot
+    // prove which terminal outcome won, so do not run effects that require a
+    // durable terminal result. A genuinely missing row still follows the
+    // compatibility path below (recordCompletion returned false, no row found).
+    return false;
   }
 
   // The run is over durably — converge the topic's running mark, or it outlives
