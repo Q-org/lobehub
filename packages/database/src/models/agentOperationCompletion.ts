@@ -327,17 +327,19 @@ export class AgentOperationCompletionModel {
 
       if (existing) {
         const effects = await tx
-        .select()
-        .from(agentOperationCompletionEffects)
-        .where(eq(agentOperationCompletionEffects.completionId, existing.id));
+          .select()
+          .from(agentOperationCompletionEffects)
+          .where(eq(agentOperationCompletionEffects.completionId, existing.id));
 
-      return {
-        completion: existing,
-        effects,
-        outcome: 'replayed',
-        previousStatus: settled.previousStatus,
-      };
-    }
+        return {
+          completion: existing,
+          effects,
+          outcome: 'replayed',
+          parentOperationId: settled.parentOperationId,
+          previousStatus: settled.previousStatus,
+          trigger: settled.trigger,
+        };
+      }
 
     const [completion] = await tx
       .insert(agentOperationCompletions)
