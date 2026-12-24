@@ -24,7 +24,8 @@ The field-level source audit and secret/idempotency boundaries are documented in
 
 Current source facts:
 
-- `AgentOperationModel.recordCompletion()` in `packages/database/src/models/agentOperation.ts` opens its own `this.db.transaction()`, locks the operation row with `FOR UPDATE`, validates the allowed prior status, and returns the previous status plus operation provenance.
+- `AgentOperationModel.recordCompletion()` in `packages/database/src/models/agentOperation.ts` remains the compatibility wrapper. It now delegates to `recordCompletionInTransaction(tx, operationId, params)`, which accepts the repository's exported Drizzle `Transaction` type, locks the operation row with `FOR UPDATE`, validates the allowed prior status, and returns the previous status plus operation provenance. This enables a caller-owned transaction to include the terminal CAS and future completion/outbox inserts atomically.
+- Focused database tests were added for caller-transaction commit/rollback and competing terminal statuses. They are source changes only; test execution and type checking have not been performed in this environment.
 - `CompletionLifecycle.persistCompletion()` in `apps/server/src/services/agentRuntime/CompletionLifecycle/persistence.ts` calls that method, then performs other persistence/projection work. It currently cannot atomically insert a completion outbox row alongside the terminal CAS because the model owns the transaction boundary.
 - `CompletionLifecycle.dispatchHooks()` in `apps/server/src/services/agentRuntime/CompletionLifecycle/index.ts` performs a long sequence after terminal persistence: intervention handling, thread settlement, run-slot and fee settlement, hook dispatch, user recall, verify-card / verify scheduling, file-work registration, and error-message updates.
 - `completeOperation()` currently returns `Promise<void>`; a retryable persistence result is consumed inside `dispatchHooks()` and is invisible to the caller.
