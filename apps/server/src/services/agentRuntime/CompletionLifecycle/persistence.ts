@@ -7,6 +7,7 @@ import { type AgentOperationStatus, isAgentOperationInFlight, ThreadStatus } fro
 import debug from 'debug';
 
 import type { ChildUsageRollup } from '@/database/models/agentOperation';
+import { AgentOperationCompletionModel } from '@/database/models/agentOperationCompletion';
 import { ThreadModel } from '@/database/models/thread';
 import { TopicModel } from '@/database/models/topic';
 import { recomputeTopicUsage } from '@/database/models/topicUsage';
@@ -216,24 +217,16 @@ export async function persistCompletion(
   let durableStatus: AgentOperationStatus = status;
   let transition: CompletionTransition | undefined;
   try {
-    const accepted = await deps.agentOperationModel.recordCompletion(operationId, {
+    const operationParams = {
       completedAt,
       completionReason,
       cost: state?.cost ?? null,
       error: state?.error ?? null,
       interruption: state?.interruption ?? null,
       llmCalls: add(getLlmCallCount(state), rollup?.llmCalls ?? 0),
-      // Backfill the executed model/provider when the terminal state carries
-      // them. The in-process runtime sets neither on `state` (the op already
-      // holds them from recordStart) so these stay undefined and recordCompletion
-      // skips them — a no-op. A heterogeneous run, which only learns its real
-      // model from the CLI stream, feeds them in via the synthetic state built in
-      // heteroFinish; the verify gate keys off op.model/provider, so dropping this
-      // backfill would leave op.model null and silently skip verify.
       model: state?.model,
       processingTimeMs,
       provider: state?.provider,
-      status,
       stepCount: state?.stepCount ?? null,
       toolCalls: add(state?.usage?.tools?.totalCalls, rollup?.toolCalls ?? 0),
       totalCost: add(state?.cost?.total, rollup?.totalCost ?? 0),
@@ -241,16 +234,57 @@ export async function persistCompletion(
       totalOutputTokens: add(state?.usage?.llm?.tokens?.output, rollup?.totalOutputTokens ?? 0),
       totalTokens: add(state?.usage?.llm?.tokens?.total, rollup?.totalTokens ?? 0),
       traceS3Key,
-      // The `usage` / `cost` blobs stay the op's OWN accumulator, un-rolled-up:
-      // they are the runtime's counter, and the executor reads them back as state
-      // (the cost-limit gate compares `state.cost.total` against the budget). Only
-      // the scalar columns — the reporting surface — carry the whole tree.
       usage: state?.usage ?? null,
-    });
-    if (accepted) {
+    };
+
+    const durableTerminal =
+      status === 'abandoned' || status === 'done' || status === 'error' || status === 'interrupted';
+    const accepted = durableTerminal
+      ? await new AgentOperationCompletionModel(
+          deps.serverDB,
+          runOrigin.userId || deps.userId,
+          deps.workspaceId,
+        ).recordCompletion(operationId, {
+          operation: operationParams,
+          payload: {
+            agentId: agentId ?? null,
+            assistantMessageId: state?.metadata?.assistantMessageId ?? null,
+            durationMs: processingTimeMs,
+            llmCalls: operationParams.llmCalls,
+            provider: state?.provider ?? null,
+            threadId: runOrigin.threadId ?? null,
+            topicId: topicId ?? null,
+            totalCost: operationParams.totalCost,
+            totalInputTokens: operationParams.totalInputTokens,
+            totalOutputTokens: operationParams.totalOutputTokens,
+            totalTokens: operationParams.totalTokens,
+          },
+          status,
+        })
+      : await deps.agentOperationModel.recordCompletion(operationId, {
+          ...operationParams,
+          status,
+        });
+
+    if (durableTerminal && 'outcome' in accepted) {
+      if (
+        accepted.outcome === 'created' ||
+        accepted.outcome === 'replayed'
+      ) {
+        completionDurable = true;
+        if (accepted.previousStatus !== status || terminalClaimed)
+          transition = {
+            parentOperationId: accepted.parentOperationId,
+            trigger: accepted.trigger,
+          };
+      } else if (accepted.outcome === 'already-terminal-without-event') {
+        // A legacy terminal row predates the outbox. Do not fabricate an event
+        // from a late callback, but retain the established terminal behavior.
+        completionDurable = true;
+        durableStatus = accepted.previousStatus ?? status;
+      }
+    } else if (accepted) {
       completionDurable = true;
-      // An abandonment pre-claims the row with its own compare-and-set, which runs once; this
-      // write lands on the claimed status, so it still is the run's end.
       if (accepted.previousStatus !== status || terminalClaimed)
         transition = { parentOperationId: accepted.parentOperationId, trigger: accepted.trigger };
     } else {
@@ -261,13 +295,6 @@ export async function persistCompletion(
       // Someone else wrote a terminal row: the run is over even though this
       // call is not the one that recorded it.
       completionDurable = conflictingTerminalOwner;
-      // `recordCompletion` only refuses a row that is ALREADY terminal with a
-      // different status than this callback carries (its `where` matches every
-      // in-flight status, plus an equal one). So the row it refused is the
-      // authoritative outcome, and the topic must be settled for what landed —
-      // not for what this late callback is carrying. Two racing terminal
-      // callbacks (`done` vs `error`/`interrupted`) would otherwise write
-      // whichever one arrived second, `unread` and `active` included.
       if (operation) durableStatus = operation.status;
     }
   } catch (error) {
