@@ -197,20 +197,23 @@ class GroupManagementExecutionRuntime {
   // text) so the supervisor LLM can adapt instead of treating the stub output
   // as a completed action.
 
-  interrupt = async (params: InterruptParams): Promise<BuiltinServerRuntimeOutput> => ({
-    content: `Interrupt is not yet supported in server orchestration (task ${params.taskId}).`,
-    success: true,
-  });
+  interrupt = async (params: InterruptParams): Promise<BuiltinServerRuntimeOutput> =>
+    buildError(
+      `Interrupt is not yet supported in server orchestration (task ${params.taskId}).`,
+      'INTERRUPT_NOT_IMPLEMENTED',
+    );
 
-  summarize = async (_params: SummarizeParams): Promise<BuiltinServerRuntimeOutput> => ({
-    content: 'Summarize is not yet implemented in server orchestration.',
-    success: true,
-  });
+  summarize = async (_params: SummarizeParams): Promise<BuiltinServerRuntimeOutput> =>
+    buildError(
+      'Summarize is not yet implemented in server orchestration.',
+      'SUMMARIZE_NOT_IMPLEMENTED',
+    );
 
-  createWorkflow = async (params: CreateWorkflowParams): Promise<BuiltinServerRuntimeOutput> => ({
-    content: `Workflow creation is not yet implemented ("${params.name}").`,
-    success: true,
-  });
+  createWorkflow = async (params: CreateWorkflowParams): Promise<BuiltinServerRuntimeOutput> =>
+    buildError(
+      `Workflow creation is not yet implemented ("${params.name}").`,
+      'CREATE_WORKFLOW_NOT_IMPLEMENTED',
+    );
 
   vote = async (params: VoteParams): Promise<BuiltinServerRuntimeOutput> =>
     buildError(
