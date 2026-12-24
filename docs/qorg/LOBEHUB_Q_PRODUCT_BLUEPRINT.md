@@ -72,7 +72,7 @@ LobeHub Q 是基于 LobeHub 现有代码、架构、产品体验和 UI 体系渐
 
 ## 3.5 仓库现状盘点
 
-已将当前功能分支的代码复用盘点记录在 [LOBEHUB_Q_REPOSITORY_INVENTORY.md](./LOBEHUB_Q_REPOSITORY_INVENTORY.md)。该清单基于实际源文件检查，列出现有 Agent、Group、Inbox、Task、Memory、RBAC、Q-org Protocol 和 UI 设计基础。后续新增功能必须先对照该清单，并在进一步代码追踪后确认缺口；盘点不是对运行时或生产就绪状态的背书。消息、Inbox、Delivery、Receipt 与 Task 的边界另见[ADR 0001（提案）](./adr/0001-message-inbox-delivery-task-boundaries.md)，该 ADR 尚待维护者批准。 终态完成持久化失败的跨队列恢复边界另见[ADR 0003（提案）](./adr/0003-durable-operation-completion-recovery.md)，该 ADR 尚待维护者批准。
+已将当前功能分支的代码复用盘点记录在 [LOBEHUB_Q_REPOSITORY_INVENTORY.md](./LOBEHUB_Q_REPOSITORY_INVENTORY.md)。该清单基于实际源文件检查，列出现有 Agent、Group、Inbox、Task、Memory、RBAC、Q-org Protocol 和 UI 设计基础。后续新增功能必须先对照该清单，并在进一步代码追踪后确认缺口；盘点不是对运行时或生产就绪状态的背书。消息、Inbox、Delivery、Receipt 与 Task 的边界另见[ADR 0001（提案）](./adr/0001-message-inbox-delivery-task-boundaries.md)，该 ADR 尚待维护者批准。 终态完成持久化失败的跨队列恢复边界另见[ADR 0003（提案）](./adr/0003-durable-operation-completion-recovery.md)，该 ADR 尚待维护者批准。 Outbox 的复用盘点、事务边界、持久化 payload 与分阶段实施设计见[Operation Completion Outbox Design](./operation-completion-outbox-design.md)。
 
 ## 4. 现有能力复用策略
 
