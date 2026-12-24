@@ -1687,6 +1687,13 @@
       "when": 1798118400000,
       "tag": "0240_qorg_message_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1798118460000,
+      "tag": "0241_agent_operation_completion_outbox",
+      "breakpoints": true
     }
   ],
   "version": "6"
