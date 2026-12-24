@@ -340,6 +340,7 @@ export class AgentOperationCompletionModel {
           trigger: settled.trigger,
         };
       }
+    }
 
     const [completion] = await tx
       .insert(agentOperationCompletions)
