@@ -147,9 +147,10 @@ export interface CompletionTransition {
 }
 
 /**
- * Persist terminal state to `agent_operations`. Fire-and-forget: a DB
- * outage must never block hook dispatch or the executor's terminal
- * cleanup path. `false` when a conflicting terminal owner holds the row.
+ * Persist terminal state to `agent_operations`. A DB outage must not throw
+ * through the executor's cleanup path, but it returns a retryable result so
+ * completion hooks are withheld until a durable outcome can be established.
+ * `false` means a conflicting terminal owner already holds the row.
  */
 export async function persistCompletion(
   deps: CompletionLifecycleDeps,
