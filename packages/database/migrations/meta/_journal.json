@@ -1680,6 +1680,13 @@
       "when": 1796664934408,
       "tag": "0239_agent_skill_registry",
       "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1798118400000,
+      "tag": "0240_qorg_message_ledger",
+      "breakpoints": true
     }
   ],
   "version": "6"
