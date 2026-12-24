@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS "agent_operation_completions" (
   "completion_reason" text,
   "payload" jsonb NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-  CONSTRAINT "agent_operation_completions_payload_version_check" CHECK ("payload_version" > 0)
+  CONSTRAINT "agent_operation_completions_payload_version_check" CHECK ("payload_version" > 0),
+  CONSTRAINT "agent_operation_completions_terminal_status_check" CHECK ("terminal_status" IN ('abandoned', 'done', 'error', 'interrupted'))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_operation_completions_operation_unique"
