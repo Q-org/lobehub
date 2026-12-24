@@ -466,7 +466,7 @@ export class CompletionLifecycle {
         options?.terminalClaimed,
       );
       if (completionAccepted === false) {
-        log('[%s] Skipping hooks for an operation with a conflicting terminal owner', operationId);
+        log('[%s] Skipping hooks because no durable terminal result was accepted', operationId);
         return;
       }
 
