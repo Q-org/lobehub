@@ -10,8 +10,8 @@ import {
   users,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { AgentOperationCompletionModel } from '../agentOperationCompletion';
 import { AgentOperationModel } from '../agentOperation';
+import { AgentOperationCompletionModel } from '../agentOperationCompletion';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 const userId = 'agent-operation-completion-test-user';
@@ -19,80 +19,6 @@ const userId = 'agent-operation-completion-test-user';
 beforeEach(async () => {
   await serverDB.delete(users);
   await serverDB.insert(users).values({ id: userId });
-  it('allows only one winner when different terminal callbacks race', async () => {
-    const operations = new AgentOperationModel(serverDB, userId);
-    const completions = new AgentOperationCompletionModel(serverDB, userId);
-    await operations.recordStart({ operationId: 'completion-race' });
-
-    const results = await Promise.all([
-      completions.recordCompletion('completion-race', {
-        operation: { completionReason: 'done', completedAt: new Date() },
-        payload: { deliverableText: 'done winner candidate' },
-        status: 'done',
-      }),
-      completions.recordCompletion('completion-race', {
-        operation: { completionReason: 'error', completedAt: new Date() },
-        payload: { deliverableText: 'error winner candidate' },
-        status: 'error',
-      }),
-    ]);
-
-    expect(results.filter((result) => result.outcome === 'created')).toHaveLength(1);
-    expect(results.filter((result) => result.outcome === 'not-found-or-not-transitionable')).toHaveLength(1);
-    expect(
-      await serverDB
-        .select()
-        .from(agentOperationCompletions)
-        .where(eq(agentOperationCompletions.operationId, 'completion-race')),
-    ).toHaveLength(1);
-  });
-
-  it('does not synthesize an event for a legacy terminal row without one', async () => {
-    const operations = new AgentOperationModel(serverDB, userId);
-    const completions = new AgentOperationCompletionModel(serverDB, userId);
-    await operations.recordStart({ operationId: 'completion-legacy-terminal' });
-    await operations.recordCompletion('completion-legacy-terminal', {
-      completionReason: 'done',
-      completedAt: new Date(),
-      status: 'done',
-    });
-
-    const result = await completions.recordCompletion('completion-legacy-terminal', {
-      operation: { completionReason: 'done', completedAt: new Date() },
-      payload: { deliverableText: 'cannot prove this was the original payload' },
-      status: 'done',
-    });
-
-    expect(result.outcome).toBe('already-terminal-without-event');
-    expect(
-      await serverDB
-        .select()
-        .from(agentOperationCompletions)
-        .where(eq(agentOperationCompletions.operationId, 'completion-legacy-terminal')),
-    ).toHaveLength(0);
-  });
-
-  it('rejects parked statuses before changing the operation row', async () => {
-    const operations = new AgentOperationModel(serverDB, userId);
-    const completions = new AgentOperationCompletionModel(serverDB, userId);
-    await operations.recordStart({ operationId: 'completion-parked' });
-
-    await expect(
-      completions.recordCompletion('completion-parked', {
-        operation: { completionReason: 'waiting_for_human' },
-        payload: {},
-        status: 'waiting_for_human' as never,
-      }),
-    ).rejects.toThrow('requires a settled status');
-
-    expect((await operations.findById('completion-parked'))?.status).toBe('running');
-    expect(
-      await serverDB
-        .select()
-        .from(agentOperationCompletions)
-        .where(eq(agentOperationCompletions.operationId, 'completion-parked')),
-    ).toHaveLength(0);
-  });
 
 });
 
@@ -233,4 +159,79 @@ describe('AgentOperationCompletionModel', () => {
     ).rejects.toThrow('Duplicate completion effect key');
     expect((await operations.findById('completion-duplicate-effects'))?.status).toBe('running');
   });
+  it('allows only one winner when different terminal callbacks race', async () => {
+    const operations = new AgentOperationModel(serverDB, userId);
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    await operations.recordStart({ operationId: 'completion-race' });
+
+    const results = await Promise.all([
+      completions.recordCompletion('completion-race', {
+        operation: { completionReason: 'done', completedAt: new Date() },
+        payload: { deliverableText: 'done winner candidate' },
+        status: 'done',
+      }),
+      completions.recordCompletion('completion-race', {
+        operation: { completionReason: 'error', completedAt: new Date() },
+        payload: { deliverableText: 'error winner candidate' },
+        status: 'error',
+      }),
+    ]);
+
+    expect(results.filter((result) => result.outcome === 'created')).toHaveLength(1);
+    expect(results.filter((result) => result.outcome === 'not-found-or-not-transitionable')).toHaveLength(1);
+    expect(
+      await serverDB
+        .select()
+        .from(agentOperationCompletions)
+        .where(eq(agentOperationCompletions.operationId, 'completion-race')),
+    ).toHaveLength(1);
+  });
+
+  it('does not synthesize an event for a legacy terminal row without one', async () => {
+    const operations = new AgentOperationModel(serverDB, userId);
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    await operations.recordStart({ operationId: 'completion-legacy-terminal' });
+    await operations.recordCompletion('completion-legacy-terminal', {
+      completionReason: 'done',
+      completedAt: new Date(),
+      status: 'done',
+    });
+
+    const result = await completions.recordCompletion('completion-legacy-terminal', {
+      operation: { completionReason: 'done', completedAt: new Date() },
+      payload: { deliverableText: 'cannot prove this was the original payload' },
+      status: 'done',
+    });
+
+    expect(result.outcome).toBe('already-terminal-without-event');
+    expect(
+      await serverDB
+        .select()
+        .from(agentOperationCompletions)
+        .where(eq(agentOperationCompletions.operationId, 'completion-legacy-terminal')),
+    ).toHaveLength(0);
+  });
+
+  it('rejects parked statuses before changing the operation row', async () => {
+    const operations = new AgentOperationModel(serverDB, userId);
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    await operations.recordStart({ operationId: 'completion-parked' });
+
+    await expect(
+      completions.recordCompletion('completion-parked', {
+        operation: { completionReason: 'waiting_for_human' },
+        payload: {},
+        status: 'waiting_for_human' as never,
+      }),
+    ).rejects.toThrow('requires a settled status');
+
+    expect((await operations.findById('completion-parked'))?.status).toBe('running');
+    expect(
+      await serverDB
+        .select()
+        .from(agentOperationCompletions)
+        .where(eq(agentOperationCompletions.operationId, 'completion-parked')),
+    ).toHaveLength(0);
+  });
+
 });
