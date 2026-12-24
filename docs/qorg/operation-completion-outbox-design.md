@@ -16,7 +16,11 @@ This design deliberately reuses two existing PostgreSQL delivery implementations
 
 Do not introduce a second queue abstraction or Redis-only retry list. Reuse the SQL claim/lease/fencing approach and repository test conventions from FTS Search Sync, but do not copy its coalescing semantics: completion events are immutable and must never be overwritten by a newer revision for the same operation.
 
-## 2. Existing completion transaction boundary
+## 2. Payload audit
+
+The field-level source audit and secret/idempotency boundaries are documented in [Completion Payload Audit](./operation-completion-payload-audit.md). This audit is a prerequisite to choosing the immutable v1 payload; do not serialize the live runtime state wholesale.
+
+## 3. Existing completion transaction boundary
 
 Current source facts:
 
@@ -28,11 +32,11 @@ Current source facts:
 
 Therefore, the first implementation change must extract a transaction-aware terminal CAS primitive. It must accept the caller's Drizzle transaction (or a transaction-scoped repository) and return the same winner/provenance information. Keep a convenience wrapper for existing callers if needed, but the completion persistence boundary must own the transaction that includes both the CAS and outbox insert.
 
-## 3. Proposed durable records
+## 4. Proposed durable records
 
 Prefer one immutable completion event plus per-effect delivery rows. This separates the terminal winner from independently retryable side effects.
 
-### 3.1 `agent_operation_completions`
+### 4.1 `agent_operation_completions`
 
 One row per winning terminal transition:
 
@@ -46,7 +50,7 @@ One row per winning terminal transition:
 
 The operation CAS and completion event insert MUST commit or roll back together. A conflicting terminal callback must not create a second event. A same-status replay must return the existing event identity rather than overwrite its original payload.
 
-### 3.2 `agent_operation_completion_effects`
+### 4.2 `agent_operation_completion_effects`
 
 One row per required or explicitly retryable effect:
 
@@ -60,7 +64,7 @@ One row per required or explicitly retryable effect:
 
 If a separate effect table is not justified by the first narrow slice, a single outbox row may be used initially only if the worker can persist per-effect progress without replaying already successful non-idempotent effects. Do not ship a one-row all-or-nothing dispatcher that repeats every side effect after a partial failure.
 
-## 4. Replay payload and secret handling
+## 5. Replay payload and secret handling
 
 The payload must be sufficient to rebuild a deterministic completion event after Redis and process memory are gone. It should include stable identifiers and the final user-facing event fields needed by consumers, not a copy of the entire runtime snapshot by default.
 
@@ -74,7 +78,7 @@ Serialized hooks require special handling. Hook configuration may contain inline
 
 Payload schema changes must be versioned. A worker must fail closed on an unknown payload version and surface it as an actionable dead letter rather than silently skipping effects.
 
-## 5. Effect classification before worker implementation
+## 6. Effect classification before worker implementation
 
 The current lifecycle mixes required external delivery, durable database projection, and best-effort work. They must not share one retry policy.
 
@@ -91,7 +95,7 @@ The current lifecycle mixes required external delivery, durable database project
 
 This table is a starting classification, not proof that every effect already satisfies the stated idempotency property. Each existing implementation must be inspected and tested before moving it to a retrying worker.
 
-## 6. Transaction and worker sequence
+## 7. Transaction and worker sequence
 
 1. Build and validate the immutable completion payload while the caller still has the authoritative state.
 2. Begin one database transaction.
@@ -106,7 +110,7 @@ This table is a starting classification, not proof that every effect already sat
 
 Do not hold a database transaction open while making HTTP/webhook calls.
 
-## 7. Narrow implementation order
+## 8. Narrow implementation order
 
 1. **Payload audit only**: document every field read by the current completion lifecycle and prove which are durable/reconstructible. No schema change yet.
 2. **Transaction primitive**: make the existing operation terminal CAS transaction-aware; add DB concurrency tests proving only one winner.
@@ -116,7 +120,7 @@ Do not hold a database transaction open while making HTTP/webhook calls.
 6. **Lifecycle integration**: change callers to distinguish `durably_enqueued`, `already_won`, and `retryable_not_enqueued`. A terminal producer may acknowledge only after durable enqueue; it must not treat a swallowed retryable result as success.
 7. **Remove process-local recovery assumptions** only after restart and partial-effect replay tests pass.
 
-## 8. Required tests and acceptance
+## 9. Required tests and acceptance
 
 - Two concurrent terminal callbacks with different statuses: exactly one operation winner and exactly one completion event.
 - Same terminal callback replay: returns the same completion event without replacing the immutable payload.
