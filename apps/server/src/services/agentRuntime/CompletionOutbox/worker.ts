@@ -74,9 +74,22 @@ export class CompletionOutboxWorker {
   runOnce(): Promise<CompletionOutboxBatchResult> {
     if (this.inFlight) return this.inFlight;
 
-    const run = this.processBatch().finally(() => {
-      if (this.inFlight === run) this.inFlight = undefined;
-    });
+    const run = this.processBatch()
+      .catch(() => {
+        // Database/claim failures are retried by the next poll. Avoid logging
+        // raw errors because lower layers may attach query parameters.
+        log('Completion outbox batch failed before all leases were settled');
+        return {
+          acknowledged: 0,
+          claimed: 0,
+          deadLettered: 0,
+          leaseLost: 0,
+          retried: 0,
+        };
+      })
+      .finally(() => {
+        if (this.inFlight === run) this.inFlight = undefined;
+      });
     this.inFlight = run;
     return run;
   }
