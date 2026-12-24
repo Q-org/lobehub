@@ -87,3 +87,4 @@ export * from './verify';
 export * from './widget';
 export * from './work';
 export * from './workspace';
+export * from './qorgMessage';
