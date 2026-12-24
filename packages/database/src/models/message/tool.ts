@@ -51,7 +51,22 @@ export class MessageToolMutations extends MessageScope {
             .for('update');
           matchedRow = !!message;
           if (!message) return;
-          if (message.content) {
+
+          // The message row is the serialization point shared by deferred
+          // completion callbacks. A terminal plugin state must also seal the
+          // result: background/withheld completions can legitimately persist
+          // their state without publishing message content.
+          const [plugin] = await trx
+            .select({ state: messagePlugins.state })
+            .from(messagePlugins)
+            .where(and(eq(messagePlugins.id, id), this.pluginsOwnership()))
+            .for('update');
+          const pluginStatus = (plugin?.state as { status?: string } | null)?.status;
+          if (
+            message.content ||
+            pluginStatus === 'completed' ||
+            pluginStatus === 'error'
+          ) {
             applied = false;
             return;
           }
