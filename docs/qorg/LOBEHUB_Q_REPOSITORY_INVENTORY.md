@@ -69,7 +69,7 @@ Do not independently create a second:
 - UI component library or theme system.
 - Q-org protocol parser or Git source resolver.
 
-A new Q-org concept may still be necessary where semantics differ. In particular, a transport-level per-recipient message delivery is not automatically the same thing as an Agent work-delivery outcome in `agent_deliveries`, and an Inbox item is not automatically a protocol receipt. These distinctions must be resolved explicitly in an ADR before merging concepts or tables.
+A new Q-org concept may still be necessary where semantics differ. In particular, a transport-level per-recipient message delivery is not automatically the same thing as an Agent work-delivery outcome in `agent_deliveries`, and an Inbox item is not automatically a protocol receipt. These distinctions are captured in the proposed [ADR 0001](./adr/0001-message-inbox-delivery-task-boundaries.md); it remains proposed pending maintainer approval.
 
 ## 6. Recommended integration map
 
