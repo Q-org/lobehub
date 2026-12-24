@@ -178,7 +178,9 @@ describe('AgentOperationCompletionModel', () => {
     ]);
 
     expect(results.filter((result) => result.outcome === 'created')).toHaveLength(1);
-    expect(results.filter((result) => result.outcome === 'not-found-or-not-transitionable')).toHaveLength(1);
+    expect(
+      results.filter((result) => result.outcome === 'not-found-or-not-transitionable'),
+    ).toHaveLength(1);
     expect(
       await serverDB
         .select()
