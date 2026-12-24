@@ -284,7 +284,8 @@ export class AgentOperationModel {
    *
    * The operation row remains the serialization point: lock it before reading
    * the previous status, then update only an in-flight row or an idempotent
-   * same-status replay. Ownership scoping is identical to recordCompletion().
+   * same-status replay. Durable outbox producers can opt into an immutable replay
+   * that returns the winning row without applying late usage or timestamp updates. Ownership scoping is identical to recordCompletion().
    */
   async recordCompletionInTransaction(
     tx: Transaction,
