@@ -164,6 +164,29 @@ export class AgentOperationCompletionModel {
     });
   }
 
+
+  /** Extend an active lease without changing its fencing token. */
+  async extendEffectLease(params: SettleCompletionEffectParams & { leaseDurationMs?: number }): Promise<boolean> {
+    const now = params.now ?? new Date();
+    const leaseDurationMs = Math.max(1_000, params.leaseDurationMs ?? DEFAULT_EFFECT_LEASE_MS);
+    const [row] = await this.db
+      .update(agentOperationCompletionEffects)
+      .set({
+        lockedUntil: new Date(now.getTime() + leaseDurationMs),
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(agentOperationCompletionEffects.id, params.effectId),
+          eq(agentOperationCompletionEffects.status, 'processing'),
+          eq(agentOperationCompletionEffects.leaseToken, params.leaseToken),
+          sql`${agentOperationCompletionEffects.lockedUntil} > ${now}`,
+        ),
+      )
+      .returning({ id: agentOperationCompletionEffects.id });
+    return Boolean(row);
+  }
+
   /** Complete only while the caller still owns an unexpired lease. */
   async acknowledgeEffect(params: SettleCompletionEffectParams): Promise<boolean> {
     const now = params.now ?? new Date();
