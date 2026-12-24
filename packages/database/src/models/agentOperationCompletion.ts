@@ -75,6 +75,19 @@ export class AgentOperationCompletionModel {
     operationId: string,
     params: RecordDurableOperationCompletionParams,
   ): Promise<RecordDurableOperationCompletionResult> {
+    return this.db.transaction((tx) => this.recordCompletionInTransaction(tx, operationId, params));
+  }
+
+  /** Caller-owned transaction variant for producers that already hold a DB transaction. */
+  async recordCompletionInTransaction(
+    tx: Transaction,
+    operationId: string,
+    params: RecordDurableOperationCompletionParams,
+  ): Promise<RecordDurableOperationCompletionResult> {
+    if (!isAgentOperationSettled(params.status)) {
+      throw new Error(`Completion outbox requires a settled status, received: ${params.status}`);
+    }
+
     const effectKeys = new Set<string>();
     for (const effect of params.effects ?? []) {
       if (!effect.effectKey.trim() || !effect.effectType.trim()) {
@@ -86,15 +99,6 @@ export class AgentOperationCompletionModel {
       effectKeys.add(effect.effectKey);
     }
 
-    return this.db.transaction((tx) => this.recordCompletionInTransaction(tx, operationId, params));
-  }
-
-  /** Caller-owned transaction variant for producers that already hold a DB transaction. */
-  async recordCompletionInTransaction(
-    tx: Transaction,
-    operationId: string,
-    params: RecordDurableOperationCompletionParams,
-  ): Promise<RecordDurableOperationCompletionResult> {
     const settled = await this.operationModel.recordCompletionInTransaction(tx, operationId, {
       ...params.operation,
       status: params.status,
