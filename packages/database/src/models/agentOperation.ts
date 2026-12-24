@@ -290,6 +290,7 @@ export class AgentOperationModel {
     tx: Transaction,
     operationId: string,
     params: RecordOperationCompletionParams,
+    options: { immutableTerminalReplay?: boolean } = {},
   ) {
     const updates: Partial<NewAgentOperation> = {
       completionReason: params.completionReason,
@@ -331,12 +332,14 @@ export class AgentOperationModel {
       .for('update');
     if (!previous) return undefined;
 
-    // A terminal row is immutable. Same-status callbacks are acknowledged as
-    // replays without rewriting usage, timestamps, error details, or provenance.
+    // Durable outbox producers opt into immutable replay so the event and
+    // operation facts remain the first terminal winner. Legacy callers retain
+    // their historical same-status enrichment behavior.
     if (isAgentOperationSettled(previous.status)) {
-      return previous.status === params.status
-        ? { ...previous, previousStatus: previous.status }
-        : undefined;
+      if (previous.status !== params.status) return undefined;
+      if (options.immutableTerminalReplay) {
+        return { ...previous, previousStatus: previous.status };
+      }
     }
 
     const [row] = await tx
@@ -345,12 +348,15 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          inArray(agentOperations.status, [
-            'running',
-            'waiting_for_human',
-            'waiting_for_async_tool',
-            'waiting_for_client',
-          ]),
+          or(
+            inArray(agentOperations.status, [
+              'running',
+              'waiting_for_human',
+              'waiting_for_async_tool',
+              'waiting_for_client',
+            ]),
+            eq(agentOperations.status, params.status),
+          ),
           this.ownership(),
         ),
       )
