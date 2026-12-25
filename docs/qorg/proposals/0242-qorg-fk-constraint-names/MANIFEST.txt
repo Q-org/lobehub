@@ -1,0 +1,29 @@
+QORG-L4-N3  proposal package  (reference-forward; content_copied: false)
+baseline: feat/qorg-message-ledger-db @ 41fbe7e3fcc313a2f21e37d233e33c2c00b8c573
+note: NOTHING here is executed by drizzle. packages/database/migrations is untouched.
+
+file   0242_down_qorg_fk_constraint_names.sql
+       bytes=2851  blob=e69672c31e11e3121453a374f04e91a6c0e6b0f2  sha256=5f43abbff84ab4603eec70f639b773f78ff769ba00137469dad0006a9c478de2
+file   0242_qorg_fk_constraint_names.sql
+       bytes=5449  blob=f0da18f3517e3f2bc17952fbad9ee6c711afa7e9  sha256=ad4b01ee253c99524c6652d665f2f3bf1d8f69e08a013f262fa7efbd853de022
+file   fk-rename-experiment.log
+       bytes=4966  blob=2f638b9af500de3ee04f35e09802d61ff3a04097  sha256=1c3363ff6a44d6001dbbe81300bbd0798cb4b091ff3fb1554bd621afa8e0019f
+file   fk-rename-experiment.mjs
+       bytes=10757  blob=b5b7fb72d40f5f3e62e83dbb35306615edb5c9e6  sha256=9860c6a7d1b8e16985eb2ce38a482cd9341df710d7abd7c0992ff3c999e5a782
+file   journal-entry.json
+       bytes=125  blob=b4956a12a0580454bd2d8eedd3b219031ee086cb  sha256=894c6822b387c0b0e174e1ef5ba17e9661528d26ccc2698ec6cab3dd1c61d1db
+file   PLAN.md
+       bytes=22854  blob=ce7b6304ecee25a548d5ff35a331ca275734af36  sha256=536de3b7428b365f7aedff156de48c1c1a6a08992bef1570f415360c7aea06d5
+
+NOT committed (carried by reference only): 0242_snapshot.json
+       bytes=1617653  sha256=674e78c0a09743809880e8c93d1b5e8e4402ed5c0a8af69e8bcd13ec3a8f77ff
+       derivation: byte copy of meta/0241_snapshot.json, exactly 2 lines replaced
+         "id"     : b42ef701-f7d1-4eff-ae8d-99bd06c10edb -> fresh uuid4
+         "prevId" : facb98a7-12f8-49b5-8605-00e5984e11bd -> b42ef701-f7d1-4eff-ae8d-99bd06c10edb
+       verified: byte length identical to 0241 (1,617,653), parses, tables=265, dialect=postgresql
+
+BLOCKING FINDING (Director decision required before any migration lands):
+  snapshot records an 82-byte name for agent_operation_completion_effects.completion_id.
+  PostgreSQL NAMEDATALEN-1 = 63, so it can only ever be stored as its first 63 bytes:
+    agent_operation_completion_effects_completion_id_agent_operatio
+  => DB == snapshot is reachable for 3 of 4 FKs, not for this one.
