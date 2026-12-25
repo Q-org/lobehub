@@ -77,14 +77,11 @@ BEGIN
       CONTINUE;
     END IF;
 
-    -- 目标名若已被别的约束占用：绝不覆盖，读出其定义并按「不同定义 / 重复定义」分别报错
-    SELECT format('%s on %s (refs %s.%s, del=%s upd=%s)',
-                  c.conrelid::regclass, c.conname, frel.relname, fa.attname,
-                  c.confdeltype, c.confupdtype)
+    -- 目标名若已被任何类型约束占用：不依赖 FK 专属 JOIN，绝不覆盖，并输出约束类型与完整定义
+    SELECT format('%s constraint %I on %s: %s',
+                  c.contype, c.conname, c.conrelid::regclass, pg_get_constraintdef(c.oid))
       INTO taken_by
       FROM pg_constraint c
-      JOIN pg_class frel  ON frel.oid = c.confrelid
-      JOIN pg_attribute fa ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
      WHERE c.conname = m.target_name
        AND c.conrelid = found_relid
        AND c.oid <> found_oid
