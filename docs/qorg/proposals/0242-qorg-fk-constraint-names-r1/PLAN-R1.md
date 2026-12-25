@@ -139,7 +139,7 @@ PGlite 0.3.16（PostgreSQL 17.5 内核 WASM），Node v22.23.2。被测对象是
 2. 无真实 PostgreSQL（本机无 psql/postgres/docker）：`ACCESS EXCLUSIVE` 行为与锁等待属 SQL 语义层面结论，未在真实实例实测并发。
 3. PGlite 单连接，无法制造真实锁竞争。
 4. `drizzle-kit generate` 真实产物未生成（见 7.3）。
-5. 迁移执行器「每文件一事务」只读到 `scripts/migrateServerDB/index.ts:31-37` 的调用点，未读 migrator 源码确认。
+5. **已由 Director 复核迁移器事务边界（2026-12-25）**：仓库 `scripts/migrateServerDB/index.ts` 调用 `drizzle-orm/node-postgres/migrator` 或 `drizzle-orm/neon-serverless/migrator`；仓库声明 `drizzle-orm` 为 `^0.45.2`。对照 Drizzle ORM 0.45.2 的 `drizzle-orm/src/pg-core/dialect.ts`，`migrate()` 在 `session.transaction(async (tx) => ...)` 内逐条 `tx.execute(sql.raw(stmt))`，并在同一事务内写入 migration 记录。因此本迁移的 `SET LOCAL lock_timeout` 覆盖同一 migration 的后续 SQL。该源码核查不替代真实 PostgreSQL 锁竞争测试。
 6. 生产是否已有 `agent_operation_*` 数据未知。
 7. 本轮 Snapshot / Journal 尚未进入 `migrations/`，所以「generate 对 0242 的二次比对」与「journal 顺序一致性」只能在实施阶段验证。
 
