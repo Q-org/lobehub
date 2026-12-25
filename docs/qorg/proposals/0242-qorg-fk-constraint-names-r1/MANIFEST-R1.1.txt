@@ -7,15 +7,18 @@ Manifest policy: byte counts are UTF-8 byte counts; blob values are GitHub Git b
 
 R1.1 revised files at manifest update:
 file 0242_qorg_fk_constraint_names.sql
-     bytes=11676  git_blob=b60a15f0e7254df4106ccbf6ca6b0070e51fc102
+     bytes=11893  git_blob=467817c385d34ec6e7f51009c722a8882f375c55
 file 0242_down_qorg_fk_constraint_names.sql
-     bytes=7515   git_blob=2d4ce327c4372b80018e0ebd85ef9da0e2046fc1
+     bytes=7337  git_blob=5026393eb0096bd115cb0a0c5ef01fd2767f475b
 file PLAN-R1.md
      bytes=14280  git_blob=6b7625681859b7ec9fe71cbf71f3c2d93653806e
 file fk-rename-experiment-r1.mjs
-     bytes=16563  git_blob=abba839ba6dfea961cd4897b3c9d51bc9b29e4e2
+     bytes=18148  git_blob=91b9c69c4253a8d9c68548062f21c7a21b13f1fb
 
 R1.1 change lineage:
+- 2d8d9a5e896d8b029cd34924d617db70644d6f58: detect any same-table constraint type occupying an up-migration target name; report non-FK definitions explicitly
+- 71218084a3a42a5d06e4d01c3bc188d87747a620: make rollback target-name collision lookup cover every pg_constraint type
+- 9277744bb510f526ec5ad39b74ee27fe00bc9db3: add CHECK-name collision regression scenarios for up and rollback
 - cdf60000e0dff0afd5548f0a1019f14072e55bb2: structurally exact up-migration post-check
 - f7ed6cad8481e55852ceb98fb01839a306064ddc: record Drizzle migration transaction source verification
 - eeda2c873edcf944ff9fcdfef6b48efdd3e18c6e: structurally exact down-migration lookup and post-check
@@ -23,6 +26,6 @@ R1.1 change lineage:
 - R1.1 follow-up: make the documented invocation repository-root-relative and replace the developer-specific dependency path with the workspace dependency/install instruction
 
 Validation boundary:
-- Static source review only in this revision; experiment was not executed in this environment.
+- Static source review only in this revision; CHECK-name collision regression cases were added but the experiment was not executed in this environment.
 - No real PostgreSQL execution, lock-contention test, rollback execution, drizzle-kit generate, or CI result is claimed.
 - Formal migration directory and journal remain unchanged; no database write, merge, or deployment was performed.
