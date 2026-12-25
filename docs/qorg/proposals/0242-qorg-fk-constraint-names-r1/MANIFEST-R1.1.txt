@@ -13,13 +13,14 @@ file 0242_down_qorg_fk_constraint_names.sql
 file PLAN-R1.md
      bytes=14280  git_blob=6b7625681859b7ec9fe71cbf71f3c2d93653806e
 file fk-rename-experiment-r1.mjs
-     bytes=16480  git_blob=3373dbd2c4e1337bad9ced4834324f24cacc3862
+     bytes=16563  git_blob=abba839ba6dfea961cd4897b3c9d51bc9b29e4e2
 
 R1.1 change lineage:
 - cdf60000e0dff0afd5548f0a1019f14072e55bb2: structurally exact up-migration post-check
 - f7ed6cad8481e55852ceb98fb01839a306064ddc: record Drizzle migration transaction source verification
 - eeda2c873edcf944ff9fcdfef6b48efdd3e18c6e: structurally exact down-migration lookup and post-check
 - c24e0659bc4824be926392113bba31109880218f: resolve experiment inputs relative to repository root instead of developer-specific D:/ paths
+- R1.1 follow-up: make the documented invocation repository-root-relative and replace the developer-specific dependency path with the workspace dependency/install instruction
 
 Validation boundary:
 - Static source review only in this revision; experiment was not executed in this environment.
