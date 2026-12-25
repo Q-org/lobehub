@@ -1,0 +1,110 @@
+diff --git a/packages/database/src/schemas/agentOperationCompletion.ts b/packages/database/src/schemas/agentOperationCompletion.ts
+index ce13463..b84c975 100644
+--- a/packages/database/src/schemas/agentOperationCompletion.ts
++++ b/packages/database/src/schemas/agentOperationCompletion.ts
+@@ -44,9 +44,7 @@ export const agentOperationCompletions = pgTable(
+   'agent_operation_completions',
+   {
+     id: uuid('id').defaultRandom().primaryKey().notNull(),
+-    operationId: text('operation_id')
+-      .references(() => agentOperations.id, { onDelete: 'cascade' })
+-      .notNull(),
++    operationId: text('operation_id').notNull(),
+     payloadVersion: integer('payload_version').notNull(),
+     terminalStatus: text('terminal_status').$type<AgentOperationStatus>().notNull(),
+     completionReason: text('completion_reason'),
+@@ -56,6 +54,12 @@ export const agentOperationCompletions = pgTable(
+   (table) => [
+     uniqueIndex('agent_operation_completions_operation_unique').on(table.operationId),
+     index('agent_operation_completions_created_idx').on(table.createdAt),
++    // ADR-04: name the constraint explicitly so schema, snapshot and PostgreSQL agree.
++    foreignKey({
++      columns: [table.operationId],
++      foreignColumns: [agentOperations.id],
++      name: 'agent_operation_completions_operation_id_agent_operations_id_fk',
++    }).onDelete('cascade'),
+     check('agent_operation_completions_payload_version_check', sql`${table.payloadVersion} > 0`),
+     check(
+       'agent_operation_completions_terminal_status_check',
+@@ -81,9 +85,7 @@ export const agentOperationCompletionEffects = pgTable(
+   'agent_operation_completion_effects',
+   {
+     id: uuid('id').defaultRandom().primaryKey().notNull(),
+-    completionId: uuid('completion_id')
+-      .references(() => agentOperationCompletions.id, { onDelete: 'cascade' })
+-      .notNull(),
++    completionId: uuid('completion_id').notNull(),
+     effectKey: text('effect_key').notNull(),
+     effectType: text('effect_type').notNull(),
+     /** Minimal, versioned effect arguments; never store credentials or raw runtime state. */
+@@ -112,6 +114,14 @@ export const agentOperationCompletionEffects = pgTable(
+       table.createdAt,
+     ),
+     index('agent_operation_completion_effects_lease_idx').on(table.lockedUntil),
++    // ADR-04: explicit name, deliberately 3-part: the 4-part form is impossible here.
++    // 34 (table) + 14 (column) + 1 + 16 (ref table) + 3 (_id) + 3 (_fk) = 71 > 63,
++    // and PostgreSQL caps identifiers at NAMEDATALEN-1 = 63.
++    foreignKey({
++      columns: [table.completionId],
++      foreignColumns: [agentOperationCompletions.id],
++      name: 'agent_operation_completion_effects_completion_id_fk',
++    }).onDelete('cascade'),
+     check('agent_operation_completion_effects_attempts_check', sql`${table.attempts} >= 0`),
+     check(
+       'agent_operation_completion_effects_status_check',
+diff --git a/packages/database/src/schemas/qorgMessage.ts b/packages/database/src/schemas/qorgMessage.ts
+index 66be748..c3eecb8 100644
+--- a/packages/database/src/schemas/qorgMessage.ts
++++ b/packages/database/src/schemas/qorgMessage.ts
+@@ -1,4 +1,4 @@
+-import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
++import { foreignKey, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+ 
+ import { createdAt, timestamptz, updatedAt } from './_helpers';
+ 
+@@ -47,8 +47,7 @@ export const qorgMessageDeliveries = pgTable(
+   'qorg_message_deliveries',
+   {
+     id: uuid('id').defaultRandom().primaryKey().notNull(),
+-    messageRecordId: uuid('message_record_id')
+-      .references(() => qorgMessages.id, { onDelete: 'cascade' }).notNull(),
++    messageRecordId: uuid('message_record_id').notNull(),
+     recipient: text('recipient').notNull(),
+     status: text('status').$type<QOrgDeliveryStatus>().notNull().default('QUEUED'),
+     attempts: integer('attempts').notNull().default(0),
+@@ -69,6 +68,12 @@ export const qorgMessageDeliveries = pgTable(
+     index('qorg_message_deliveries_claim_idx').on(t.status, t.availableAt, t.createdAt),
+     index('qorg_message_deliveries_lease_idx').on(t.lockedUntil),
+     index('qorg_message_deliveries_recipient_status_idx').on(t.recipient, t.status),
++    // ADR-04: name the constraint explicitly so schema, snapshot and PostgreSQL agree.
++    foreignKey({
++      columns: [t.messageRecordId],
++      foreignColumns: [qorgMessages.id],
++      name: 'qorg_message_deliveries_message_record_id_qorg_messages_id_fk',
++    }).onDelete('cascade'),
+   ],
+ );
+ 
+@@ -82,8 +87,7 @@ export const qorgMessageReceipts = pgTable(
+   'qorg_message_receipts',
+   {
+     id: uuid('id').defaultRandom().primaryKey().notNull(),
+-    deliveryId: uuid('delivery_id')
+-      .references(() => qorgMessageDeliveries.id, { onDelete: 'cascade' }).notNull(),
++    deliveryId: uuid('delivery_id').notNull(),
+     event: text('event').$type<QOrgReceiptEvent>().notNull(),
+     actor: text('actor').notNull(),
+     idempotencyKey: text('idempotency_key').notNull(),
+@@ -95,6 +99,12 @@ export const qorgMessageReceipts = pgTable(
+     uniqueIndex('qorg_message_receipts_idempotency_unique').on(t.idempotencyKey),
+     index('qorg_message_receipts_delivery_occurred_idx').on(t.deliveryId, t.occurredAt),
+     index('qorg_message_receipts_actor_occurred_idx').on(t.actor, t.occurredAt),
++    // ADR-04: name the constraint explicitly so schema, snapshot and PostgreSQL agree.
++    foreignKey({
++      columns: [t.deliveryId],
++      foreignColumns: [qorgMessageDeliveries.id],
++      name: 'qorg_message_receipts_delivery_id_qorg_message_deliveries_id_fk',
++    }).onDelete('cascade'),
+   ],
+ );
+ 

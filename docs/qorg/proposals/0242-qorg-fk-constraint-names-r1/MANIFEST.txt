@@ -1,0 +1,38 @@
+QORG-L4-N3 / F3  R1 proposal package
+branch: feat/qorg-message-ledger-db   parent: da867a0f87cd61e7e3a985459285bace454e004a
+stage: design approved, DB migration NOT approved
+content_copied: false
+
+file 0242_down_qorg_fk_constraint_names.sql
+     bytes=5284  blob=1d58852ff37ddd8b6fd5d85bd083fdbf3367a66c  sha256=66e5c3225555bd7f1b8d1fe628ea1c43a93ee24a81c79459545622e6c2b557fb
+file 0242_qorg_fk_constraint_names.sql
+     bytes=10222  blob=f482c28abe0ebf3ab5f29acd9b87e3cd0bd42dad  sha256=ff3518713b52a3e183c73d82c1b4cb44d43a2bfdf3e2ace2b1ff3ad8fd38580a
+file 0242_snapshot.json
+     bytes=1617591  blob=c27010473f3e27c62fe02e34c4365a795de50a36  sha256=2be300cd2e44351cda2a56888aa327810e5293654168c79b1a7cd0e5c1d70cbb
+file fk-rename-experiment-r1.mjs
+     bytes=16399  blob=25ef73f9bb63a4b01bacbe1e4630d4ba1ad9c687  sha256=7bfe5389e9e1a0d5dd22a626389220bfec6f0d44b2494891a6eb9397cbcf0ea6
+file fk-rename-experiment-r1.txt
+     bytes=7747  blob=a5f60fd297b8b24bc25a8a3980b2e5b200667566  sha256=2e13e5c133ece21f964cbb1cb2958fee76e4ee7ae5c66c288bfabad33c91a77b
+file PLAN-R1.md
+     bytes=13820  blob=ed390c507a73a23db6b3a40b2ec31b53044d6730  sha256=f0c2256f765f08ede644ce86671ef25ac9c2f6e1f51c08cd70f7b719fee3aa50
+file schema-explicit-fk-names.patch
+     bytes=5688  blob=84b90d37f6591942292a8679028c9aa2ebffbc3f  sha256=e512930da7b0e36f0d325a7859430e49bac793dfc4cbd41b51a3e8a5bcbcb896
+
+target fk names (schema = snapshot = postgres):
+  1 qorg_message_deliveries_message_record_id_qorg_messages_id_fk       61B
+  2 qorg_message_receipts_delivery_id_qorg_message_deliveries_id_fk     63B
+  3 agent_operation_completions_operation_id_agent_operations_id_fk     63B
+  4 agent_operation_completion_effects_completion_id_fk                 51B (3-part; 4-part = 82B > 63)
+
+measured old names (real 0240/0241 DDL executed on PostgreSQL 17.5):
+  qorg_message_deliveries_message_record_id_fkey               46B
+  qorg_message_receipts_delivery_id_fkey                       38B
+  agent_operation_completions_operation_id_fkey                45B
+  agent_operation_completion_effects_completion_id_fkey        53B
+
+experiment: PGlite 0.3.16 / PostgreSQL 17.5 -> 37 PASS / 0 FAIL
+paths: PATH-OLD (0240->0241->0242), PATH-FRESH (empty -> 0240->0241->0242)
+
+gaps: 3 historical commits (e22ff97f, 41fbe7e3, da867a0f87) used --no-verify;
+      no real PostgreSQL instance (lock contention unverified);
+      drizzle-kit generate not executed here; snapshot derived by rule + structural diff.

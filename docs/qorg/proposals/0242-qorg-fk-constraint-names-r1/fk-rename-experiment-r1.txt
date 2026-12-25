@@ -1,0 +1,80 @@
+=== 环境 ===
+PostgreSQL 17.5 on aarch64-unknown-linux-gnu, compiled by emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 3.1.74 (1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5), 32-bit
+被测文件: 0242=9049B  down=5040B
+真实迁移: 0240=3974B  0241=2969B  0102(first stmt)=1183B
+
+=== A. 旧约束名取自真实迁移执行结果（PATH-OLD：0240 → 0241） ===
+  agent_operation_completion_effects.completion_id -> agent_operation_completions(id)  name=agent_operation_completion_effects_completion_id_fkey  del=c upd=a
+  agent_operation_completions.operation_id -> agent_operations(id)  name=agent_operation_completions_operation_id_fkey  del=c upd=a
+  qorg_message_deliveries.message_record_id -> qorg_messages(id)  name=qorg_message_deliveries_message_record_id_fkey  del=c upd=a
+  qorg_message_receipts.delivery_id -> qorg_message_deliveries(id)  name=qorg_message_receipts_delivery_id_fkey  del=c upd=a
+  PASS  四条外键全部生成 | count=4
+  PASS  PG 对 0240/0241 的内联 REFERENCES 自动命名为 _fkey
+  PASS  ON DELETE cascade / ON UPDATE no action
+  PASS  实测旧名逐条等于默认命名规则推导值（无隐含改名） | agent_operation_completion_effects_completion_id_fkey , agent_operation_completions_operation_id_fkey , qorg_message_deliveries_message_record_id_fkey , qorg_message_receipts_delivery_id_fkey
+
+=== A2. 标识符长度：snapshot 名是否可被 PostgreSQL 存储（对比实测旧名） ===
+  snapshot名=82B  实测旧名=53B  (agent_operation_completion_effects_completion_id_fkey)
+  snapshot名=63B  实测旧名=45B  (agent_operation_completions_operation_id_fkey)
+  snapshot名=61B  实测旧名=46B  (qorg_message_deliveries_message_record_id_fkey)
+  snapshot名=63B  实测旧名=38B  (qorg_message_receipts_delivery_id_fkey)
+  PASS  所有实测旧名 ≤ 63 字节
+  PASS  恰好一条 snapshot 名超 63 字节 | 82B
+  PASS  R2 的"前 63 字节截断"与实测旧名不符 —— 实测是 _fkey 默认名（53B），故 DROP snap名 必失败 | snap=82B actual=53B
+  R1 目标名长度: 61 / 63 / 63 / 51
+  PASS  R1 目标名全部 ≤63，第 4 条恰 51 字节
+
+=== B1. 同表内目标名被【不同定义】的约束占用 → 必须 fail loud ===
+  PASS  抛错 | qorg_fk_rename: target name qorg_message_deliveries_message_record_id_qorg_messages_id_fk on qorg_message_deliveries.message_record_id exists with DIFFERENT definition: qorg_message_deliveries_message_record_id_qorg_messages_id_fk on qorg_message_deliveries (column zz_other -> qorg_messages.id, del=a upd=a) (expected column message_record_id -> qorg_messages.id del=c upd=a)
+  PASS  错误信息标明"定义不同"并给出占用者定义 | qorg_fk_rename: target name qorg_message_deliveries_message_record_id_qorg_messages_id_fk on qorg_message_deliveries.message_record_id exists with DIFFERENT definition: qorg_message_deliveries_message_record_id_qorg_messages_id_fk on qorg_message_deliveries (column zz_other -> qorg_messages.id, del=a upd=a) (expected column message_record_id -> qorg_messages.id del=c upd=a)
+  PASS  事务整体回滚，四条仍为 _fkey
+
+=== B2. 同表内目标名被【相同定义】的约束占用（重复 FK） → 也必须 fail loud ===
+  PASS  抛错 | qorg_fk_rename: 2 duplicate FKs on qorg_message_deliveries.message_record_id -> qorg_messages.id (manual resolution required)
+  PASS  错误信息识别"重复外键"并要求人工处置 | qorg_fk_rename: 2 duplicate FKs on qorg_message_deliveries.message_record_id -> qorg_messages.id (manual resolution required)
+
+=== C. PATH-OLD 正常修复：四名对齐 snapshot，语义不变 ===
+  PASS  0242 在已升级库上执行成功
+  agent_operation_completion_effects.completion_id -> agent_operation_completions(id)  name=agent_operation_completion_effects_completion_id_fk  del=c upd=a
+  agent_operation_completions.operation_id -> agent_operations(id)  name=agent_operation_completions_operation_id_agent_operations_id_fk  del=c upd=a
+  qorg_message_deliveries.message_record_id -> qorg_messages(id)  name=qorg_message_deliveries_message_record_id_qorg_messages_id_fk  del=c upd=a
+  qorg_message_receipts.delivery_id -> qorg_message_deliveries(id)  name=qorg_message_receipts_delivery_id_qorg_message_deliveries_id_fk  del=c upd=a
+  PASS  四条均为 R1 显式名（3×四段式 + 1×51B 三段式） | agent_operation_completion_effects_completion_id_fk , agent_operation_completions_operation_id_agent_operations_id_fk , qorg_message_deliveries_message_record_id_qorg_messages_id_fk , qorg_message_receipts_delivery_id_qorg_message_deliveries_id_fk
+  PASS  语义签名完全一致（表/列/引用表/引用列/ON DELETE/ON UPDATE/类型/可延迟）
+
+=== D. 幂等：连续重复执行是 no-op ===
+  PASS  第二次执行成功（不报错）
+  PASS  第二次执行后名称不变
+  PASS  第三次执行仍然稳定
+
+=== E. 结构定位而非名字定位：被改成第三方名字也能纠正 ===
+  PASS  第三方旧名被纠正回目标名 | agent_operation_completion_effects_completion_id_fk , agent_operation_completions_operation_id_agent_operations_id_fk , qorg_message_deliveries_message_record_id_qorg_messages_id_fk , qorg_message_receipts_delivery_id_qorg_message_deliveries_id_fk
+
+=== F. 结构缺失时必须 fail loud（不得当成"已修复"） ===
+  PASS  缺少外键时抛错 | qorg_fk_rename: no FK on agent_operation_completions.operation_id -> agent_operations.id found; 0240/0241 must be applied first
+  PASS  错误信息可定位原因 | qorg_fk_rename: no FK on agent_operation_completions.operation_id -> agent_operations.id found; 0240/0241 must be applied first
+  PASS  复原后再次执行恢复正常
+  PASS  名称回到目标集合
+
+=== G. 回滚：恢复 _fkey 默认名，语义不变，可重复 ===
+  PASS  down 脚本执行成功
+  PASS  四条恢复为 _fkey | agent_operation_completion_effects_completion_id_fkey , agent_operation_completions_operation_id_fkey , qorg_message_deliveries_message_record_id_fkey , qorg_message_receipts_delivery_id_fkey
+  PASS  回滚后语义签名与初始一致
+  PASS  down 重复执行幂等
+
+=== H. 回滚不得覆盖其他约束：同表内 _fkey 名被别的约束占用时必须拒绝 ===
+  PASS  上滚成功
+  PASS  回滚检测到目标名被占并抛错 | qorg_fk_rollback: refusing to overwrite existing constraint qorg_message_deliveries on qorg_message_deliveries_message_record_id_fkey (refs qorg_messages.id, del=a upd=a) (not dropping/renaming another object)
+  PASS  错误信息表明拒绝覆盖 | qorg_fk_rollback: refusing to overwrite existing constraint qorg_message_deliveries on qorg_message_deliveries_message_record_id_fkey (refs qorg_messages.id, del=a upd=a) (not dropping/renaming another object)
+  PASS  回滚失败并整体回滚，四条仍是 R1 名
+  PASS  清掉占用后回滚恢复正常
+
+=== I. PATH-FRESH：空库全量重放 0240 → 0241 → 0242 ===
+  PASS  重放到 0241 时四条为 _fkey（与已升级库一致） | agent_operation_completion_effects_completion_id_fkey , agent_operation_completions_operation_id_fkey , qorg_message_deliveries_message_record_id_fkey , qorg_message_receipts_delivery_id_fkey
+  PASS  重放后最终名与已升级库完全一致 | agent_operation_completion_effects_completion_id_fk , agent_operation_completions_operation_id_agent_operations_id_fk , qorg_message_deliveries_message_record_id_qorg_messages_id_fk , qorg_message_receipts_delivery_id_qorg_message_deliveries_id_fk
+  PASS  重放后语义签名与初始一致
+
+=== J. 两条路径收敛：PATH-OLD 与 PATH-FRESH 最终状态完全相同 ===
+  PASS  见 C 与 I 的 conname 集合及语义签名对比（均由本脚本断言）
+
+=== 汇总：37 PASS / 0 FAIL ===
