@@ -51,3 +51,18 @@ The workflow output, exact commit SHA, and run conclusion are the evidence of ex
 - **COMPLETED**: a separate authorized Task Lifecycle decision backed by completion evidence.
 
 Parser/schema validity and STORED prove none of DELIVERED, READ, ACK, ACCEPTED, COMPLETED, production readiness, PR approval, or merge. ACKNOWLEDGED is not ACCEPTED; ACCEPTED is not COMPLETED. These distinctions follow ADR-QORG-001 §§2.3–2.6.
+
+## Current implementation status (2026-12-25)
+
+The Canonical Message Protocol foundation is recorded as merged through PR #5 into the canary branch. This does not mean the complete Q-org Inbox and reliable-delivery lifecycle is finished.
+
+The current database delivery work is tracked separately on `feat/qorg-message-ledger-db`, with remote HEAD `41fbe7e3fcc313a2f21e37d233e33c2c00b8c573` and migration chain `0239 → 0240 → 0241`. The 0240/0241 Snapshots are present on that branch. Their archive identity and validation limitations are recorded in [the Snapshot archive record](./qorg-message-ledger-snapshot-archive.md).
+
+The F3 foreign-key naming discrepancy remains unresolved. Snapshot names use `…_id_fk`; the hand-written SQL's PostgreSQL default names use `…_fkey`. No claim of zero schema drift is permitted until this is independently resolved and verified.
+
+The database branch is under a separate L6 read-only audit. L6 must not modify the audited code, SQL, migrations, Snapshots, production database, or configuration. Any remediation is a separate L4 execution step after explicit Director approval, followed by independent L6 review.
+
+The broader coordination plan, including the current L4 workstreams (Inbox/Delivery planning, canary automation investigation, and PR #3 risk inventory), is recorded in [Q-org workstreams and audit coordination](./qorg-workstreams-and-audit-coordination.md). These are coordination scopes, not evidence that an external agent has received or completed a task.
+
+No PR, merge, or deployment for the database Snapshot delivery branch is authorized by this status note.
+
