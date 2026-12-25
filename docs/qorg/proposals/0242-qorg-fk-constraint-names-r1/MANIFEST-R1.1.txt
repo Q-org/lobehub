@@ -11,7 +11,7 @@ file 0242_qorg_fk_constraint_names.sql
 file 0242_down_qorg_fk_constraint_names.sql
      bytes=7337  git_blob=5026393eb0096bd115cb0a0c5ef01fd2767f475b
 file PLAN-R1.md
-     bytes=14280  git_blob=6b7625681859b7ec9fe71cbf71f3c2d93653806e
+     bytes=14305  git_blob=d12196f97f6120f01fa2ab2c52c7975520c49e3a
 file fk-rename-experiment-r1.mjs
      bytes=18746  git_blob=6881cda990b1d226482148527355f481e5d2f858
 
@@ -26,6 +26,6 @@ R1.1 change lineage:
 - R1.1 follow-up: make the documented invocation repository-root-relative and replace the developer-specific dependency path with the workspace dependency/install instruction
 
 Validation boundary:
-- Static source review only in this revision; CHECK-name collision regression cases now force a late failure after earlier FK renames, asserting transaction-wide rollback; cases were added but the experiment was not executed in this environment.
+- Static source review only in this revision; CHECK-name collision regression cases now force a late failure after earlier FK renames, asserting transaction-wide rollback; cases were added but the experiment was not executed in this environment. The original 37 PASS / 0 FAIL log is historical R1 evidence; the current R1.1 script has 46 static check() call sites, not 46 observed passes.
 - No real PostgreSQL execution, lock-contention test, rollback execution, drizzle-kit generate, or CI result is claimed.
 - Formal migration directory and journal remain unchanged; no database write, merge, or deployment was performed.
