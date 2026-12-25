@@ -182,7 +182,7 @@ export class AgentOperationCompletionModel {
     const [row] = await this.db
       .update(agentOperationCompletionEffects)
       .set({
-        lockedUntil: new Date(now.getTime() + leaseDurationMs),
+        lockedUntil: sql`GREATEST(${agentOperationCompletionEffects.lockedUntil}, ${new Date(now.getTime() + leaseDurationMs)})`,
         updatedAt: now,
       })
       .where(
