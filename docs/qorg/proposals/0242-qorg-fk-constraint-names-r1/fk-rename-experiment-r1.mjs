@@ -256,6 +256,20 @@ log('\n=== B1. 同表内目标名被【不同定义】的约束占用 → 必须
   await db0.exec(`ALTER TABLE "public"."${tbl}" DROP COLUMN "zz_other"`);
 }
 
+log('\n=== B3. 同表内目标名被 CHECK 约束占用 → 必须 fail loud ===');
+{
+  const [tbl, , , , target] = TARGETS[0];
+  await db0.exec(
+    `ALTER TABLE "public"."${tbl}" ADD CONSTRAINT "${target}" CHECK ("message_record_id" IS NOT NULL)`,
+  );
+  const r = await runFix(db0);
+  check(!r.ok, 'CHECK 同名占用时上滚抛错', (r.msg || '').split('\\n')[0]);
+  check(/non-FK constraint/.test(r.msg || '') && /check/.test(r.msg || ''), '错误明确指出非 FK 约束及其定义');
+  const afterConflict = await names(db0);
+  check(afterConflict.filter((n) => n !== target).every((n) => n.endsWith('_fkey')), 'CHECK 冲突时事务整体回滚');
+  await db0.exec(`ALTER TABLE "public"."${tbl}" DROP CONSTRAINT "${target}"`);
+}
+
 log('\n=== B2. 同表内目标名被【相同定义】的约束占用（重复 FK） → 也必须 fail loud ===');
 {
   const [tbl, col, reftbl, , target] = TARGETS[0];
@@ -388,6 +402,23 @@ log('\n=== H. 回滚不得覆盖其他约束：同表内 _fkey 名被别的约�
   await db0.exec(`ALTER TABLE "public"."${tbl}" DROP COLUMN "zz_other"`);
   const r2 = await runDown(db0);
   check(r2.ok, '清掉占用后回滚恢复正常', (r2.msg || '').split('\n')[0]);
+}
+
+log('\n=== H2. 回滚目标名被 CHECK 约束占用时必须拒绝 ===');
+{
+  const [tbl, col] = TARGETS[0];
+  const downTarget = `${tbl}_${col}_fkey`;
+  const up = await runFix(db0);
+  check(up.ok, '冲突测试前上滚成功');
+  await db0.exec(`ALTER TABLE "public"."${tbl}" ADD CONSTRAINT "${downTarget}" CHECK ("message_record_id" IS NOT NULL)`);
+  const r = await runDown(db0);
+  check(!r.ok, 'CHECK 同名占用时回滚抛错', (r.msg || '').split('\\n')[0]);
+  check(/refusing to overwrite/.test(r.msg || '') && /check/.test(r.msg || ''), '回滚诊断包含 CHECK 类型及定义');
+  await db0.exec(`ALTER TABLE "public"."${tbl}" DROP CONSTRAINT "${downTarget}"`);
+  const r2 = await runDown(db0);
+  check(r2.ok, '移除 CHECK 占用后回滚成功');
+  const r3 = await runFix(db0);
+  check(r3.ok, '恢复上滚状态成功');
 }
 
 log('\n=== I. PATH-FRESH：空库全量重放 0240 → 0241 → 0242 ===');
