@@ -1,6 +1,6 @@
 // N3 / R1 证据脚本（v2）：用 PGlite（PostgreSQL 17.5 内核 WASM）验证 0242 RENAME 方案的真实行为。
-// 运行：node fk-rename-experiment-r1.mjs
-// 依赖：D:\dev\lobehub-qorg-message-ledger-db\packages\database\node_modules\@electric-sql\pglite
+// 运行（从仓库根目录）：node docs/qorg/proposals/0242-qorg-fk-constraint-names-r1/fk-rename-experiment-r1.mjs
+// 依赖：先在仓库根目录执行 pnpm install；@electric-sql/pglite 由 packages/database 声明。
 //
 // v2 相比 v1 的强化（对应 Director 的四项实施条件）：
 //   1. 建表不再手抄 DDL：直接执行仓库里真实的 0240 / 0241 迁移文件（旧约束名由 PG 自己产生，非拼接猜测）；
