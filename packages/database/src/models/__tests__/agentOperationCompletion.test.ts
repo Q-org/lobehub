@@ -486,5 +486,43 @@ describe('AgentOperationCompletionModel', () => {
     ).toBe(false);
   });
 
+  it('never shortens a lease when renewal requests complete out of order', async () => {
+    const effectId = await createPendingEffect('completion-lease-renewal-monotonic');
+    const completions = new AgentOperationCompletionModel(serverDB, userId);
+    const start = new Date('2030-06-07T00:00:00.000Z');
+    const [claim] = await completions.claimEffects({
+      now: start,
+      leaseDurationMs: 5_000,
+      limit: 1,
+    });
+
+    // A later renewal extends the lease. A delayed earlier renewal must not
+    // overwrite that later deadline with a shorter one.
+    expect(
+      await completions.extendEffectLease({
+        effectId,
+        leaseToken: claim.leaseToken!,
+        now: new Date(start.getTime() + 2_000),
+        leaseDurationMs: 10_000,
+      }),
+    ).toBe(true);
+
+    expect(
+      await completions.extendEffectLease({
+        effectId,
+        leaseToken: claim.leaseToken!,
+        now: new Date(start.getTime() + 1_000),
+        leaseDurationMs: 1_000,
+      }),
+    ).toBe(true);
+
+    const [renewed] = await serverDB
+      .select()
+      .from(agentOperationCompletionEffects)
+      .where(eq(agentOperationCompletionEffects.id, effectId));
+    expect(renewed.lockedUntil.getTime()).toBe(start.getTime() + 12_000);
+  });
+
+
 
 });
