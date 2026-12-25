@@ -11,12 +11,13 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const { dirname, join } = path;
+const { dirname, join, resolve } = path;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const MIGDIR = 'D:/dev/lobehub-snapshots-wt/packages/database/migrations';
+const REPO_ROOT = resolve(HERE, '../../../../');
+const MIGDIR = resolve(REPO_ROOT, 'packages/database/migrations');
 
 const FIX_SQL = readFileSync(join(HERE, '0242_qorg_fk_constraint_names.sql'), 'utf8');
 const DOWN_SQL = readFileSync(join(HERE, '0242_down_qorg_fk_constraint_names.sql'), 'utf8');
@@ -29,7 +30,11 @@ const MIG_0102_FIRST = readFileSync(
 ).split('--> statement-breakpoint')[0];
 
 const { PGlite } =
-  await import('file:///D:/dev/lobehub-qorg-message-ledger-db/packages/database/node_modules/@electric-sql/pglite/dist/index.js');
+  await import(
+    pathToFileURL(
+      resolve(REPO_ROOT, 'packages/database/node_modules/@electric-sql/pglite/dist/index.js'),
+    ).href,
+  );
 
 // [表, 列, 被引用表, 被引用列, snapshot 里的名（R1 目标名）]
 const TARGETS = [
