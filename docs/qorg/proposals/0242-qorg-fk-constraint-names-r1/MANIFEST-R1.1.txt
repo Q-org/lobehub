@@ -9,7 +9,7 @@ R1.1 revised files at manifest update:
 file 0242_qorg_fk_constraint_names.sql
      bytes=11893  git_blob=467817c385d34ec6e7f51009c722a8882f375c55
 file 0242_down_qorg_fk_constraint_names.sql
-     bytes=7337  git_blob=5026393eb0096bd115cb0a0c5ef01fd2767f475b
+     bytes=7398  git_blob=455758d17d3b0db89ee6e78cc3e04c31692607fd
 file PLAN-R1.md
      bytes=14305  git_blob=d12196f97f6120f01fa2ab2c52c7975520c49e3a
 file fk-rename-experiment-r1.mjs
