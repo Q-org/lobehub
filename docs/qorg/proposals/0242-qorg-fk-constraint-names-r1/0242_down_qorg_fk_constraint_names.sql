@@ -11,6 +11,7 @@ DECLARE
   m            record;
   found_oid    oid;
   found_relid  oid;
+  found_cnt    integer;
   found_name   text;
   found_del    "char";
   found_upd    "char";
@@ -30,6 +31,27 @@ BEGIN
     found_oid  := NULL;
     found_name := NULL;
 
+    SELECT count(*) INTO found_cnt
+      FROM pg_constraint c
+      JOIN pg_class rel      ON rel.oid  = c.conrelid
+      JOIN pg_namespace nsp  ON nsp.oid  = rel.relnamespace
+      JOIN pg_class frel     ON frel.oid = c.confrelid
+      JOIN pg_namespace fnsp ON fnsp.oid = frel.relnamespace
+      JOIN pg_attribute a    ON a.attrelid  = c.conrelid  AND a.attnum  = c.conkey[1]
+      JOIN pg_attribute fa   ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
+     WHERE c.contype = 'f'
+       AND array_length(c.conkey, 1) = 1
+       AND array_length(c.confkey, 1) = 1
+       AND nsp.nspname = 'public' AND fnsp.nspname = 'public'
+       AND rel.relname = m.tbl AND frel.relname = m.reftbl
+       AND a.attname = m.col AND fa.attname = m.refcol;
+
+    IF found_cnt <> 1 THEN
+      RAISE EXCEPTION
+        'qorg_fk_rollback: expected exactly one FK on %.% -> %.%, found %',
+        m.tbl, m.col, m.reftbl, m.refcol, found_cnt;
+    END IF;
+
     SELECT c.oid, c.conrelid, c.conname
       INTO found_oid, found_relid, found_name
       FROM pg_constraint c
@@ -42,6 +64,7 @@ BEGIN
      WHERE c.contype = 'f'
        AND array_length(c.conkey, 1) = 1
        AND nsp.nspname = 'public' AND fnsp.nspname = 'public'
+       AND array_length(c.confkey, 1) = 1
        AND rel.relname = m.tbl AND frel.relname = m.reftbl
        AND a.attname = m.col AND fa.attname = m.refcol;
 
@@ -89,6 +112,30 @@ BEGIN
         ('agent_operation_completion_effects', 'completion_id', 'agent_operation_completions', 'id', 'agent_operation_completion_effects_completion_id_fkey')
       ) AS t(tbl, col, reftbl, refcol, target_name)
   LOOP
+    SELECT count(*) INTO found_cnt
+      FROM pg_constraint c
+      JOIN pg_class rel      ON rel.oid  = c.conrelid
+      JOIN pg_namespace nsp  ON nsp.oid  = rel.relnamespace
+      JOIN pg_class frel     ON frel.oid = c.confrelid
+      JOIN pg_namespace fnsp ON fnsp.oid = frel.relnamespace
+      JOIN pg_attribute a    ON a.attrelid  = c.conrelid  AND a.attnum  = c.conkey[1]
+      JOIN pg_attribute fa   ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
+     WHERE c.contype = 'f'
+       AND array_length(c.conkey, 1) = 1
+       AND array_length(c.confkey, 1) = 1
+       AND nsp.nspname = 'public'
+       AND fnsp.nspname = 'public'
+       AND rel.relname = m.tbl
+       AND a.attname = m.col
+       AND frel.relname = m.reftbl
+       AND fa.attname = m.refcol;
+
+    IF found_cnt <> 1 THEN
+      RAISE EXCEPTION
+        'qorg_fk_rollback: post-check expected exactly one FK for %.% -> %.%, found %',
+        m.tbl, m.col, m.reftbl, m.refcol, found_cnt;
+    END IF;
+
     SELECT c.conname, c.confdeltype, c.confupdtype, frel.relname, fa.attname
       INTO found_name, found_del, found_upd, found_reftbl, found_refcol
       FROM pg_constraint c
@@ -98,13 +145,18 @@ BEGIN
       JOIN pg_attribute a    ON a.attrelid  = c.conrelid  AND a.attnum  = c.conkey[1]
       JOIN pg_attribute fa   ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
      WHERE c.contype = 'f'
+       AND array_length(c.conkey, 1) = 1
+       AND array_length(c.confkey, 1) = 1
        AND nsp.nspname = 'public'
+       AND fnsp.nspname = 'public'
        AND rel.relname = m.tbl
-       AND a.attname   = m.col;
+       AND a.attname   = m.col
+       AND frel.relname = m.reftbl
+       AND fa.attname   = m.refcol;
 
     IF found_name IS DISTINCT FROM m.target_name
-       OR found_reftbl <> m.reftbl OR found_refcol <> m.refcol
-       OR found_del <> 'c'::"char" OR found_upd <> 'a'::"char" THEN
+       OR found_reftbl IS DISTINCT FROM m.reftbl OR found_refcol IS DISTINCT FROM m.refcol
+       OR found_del IS DISTINCT FROM 'c'::"char" OR found_upd IS DISTINCT FROM 'a'::"char" THEN
       RAISE EXCEPTION
         'qorg_fk_rollback: post-check failed for %.%: name=%, refs %.%, del=% upd=%',
         m.tbl, m.col, found_name, found_reftbl, found_refcol, found_del, found_upd;
