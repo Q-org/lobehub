@@ -1,0 +1,24 @@
+QORG F3 / 0242 R1.1 supplemental manifest
+Repository: Q-org/lobehub
+Branch: fix/qorg-0242-r1-1-fk-postcheck
+Pull request: https://github.com/Q-org/lobehub/pull/17
+Base proposal manifest: MANIFEST.txt (preserved unchanged; its SHA-256 entries describe the original R1 baseline, not these R1.1 revisions)
+Manifest policy: byte counts are UTF-8 byte counts; blob values are GitHub Git blob object IDs. No SHA-256 values are asserted here.
+
+R1.1 revised files at manifest creation:
+file 0242_qorg_fk_constraint_names.sql
+     bytes=11676  git_blob=b60a15f0e7254df4106ccbf6ca6b0070e51fc102
+file 0242_down_qorg_fk_constraint_names.sql
+     bytes=7515   git_blob=2d4ce327c4372b80018e0ebd85ef9da0e2046fc1
+file PLAN-R1.md
+     bytes=14280  git_blob=6b7625681859b7ec9fe71cbf71f3c2d93653806e
+
+R1.1 change lineage:
+- cdf60000e0dff0afd5548f0a1019f14072e55bb2: structurally exact up-migration post-check
+- f7ed6cad8481e55852ceb98fb01839a306064ddc: record Drizzle migration transaction source verification
+- eeda2c873edcf944ff9fcdfef6b48efdd3e18c6e: structurally exact down-migration lookup and post-check
+
+Validation boundary:
+- Static source review only in this revision.
+- No real PostgreSQL execution, lock-contention test, rollback execution, drizzle-kit generate, or CI result is claimed.
+- Formal migration directory and journal remain unchanged; no database write, merge, or deployment was performed.
