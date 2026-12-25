@@ -139,6 +139,7 @@ BEGIN
       JOIN pg_class rel      ON rel.oid  = c.conrelid
       JOIN pg_namespace nsp  ON nsp.oid  = rel.relnamespace
       JOIN pg_class frel     ON frel.oid = c.confrelid
+      JOIN pg_namespace fnsp ON fnsp.oid = frel.relnamespace
       JOIN pg_attribute a    ON a.attrelid  = c.conrelid  AND a.attnum  = c.conkey[1]
       JOIN pg_attribute fa   ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
      WHERE c.contype = 'f'
