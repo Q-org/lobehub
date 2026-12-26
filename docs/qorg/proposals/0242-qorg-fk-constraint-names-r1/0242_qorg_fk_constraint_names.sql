@@ -45,6 +45,7 @@ DECLARE
   found_reftbl text;
   found_refcol text;
   taken_oid    oid;
+  taken_type   "char";
   taken_txt    text;
   taken_del    "char";
   taken_upd    "char";
@@ -141,22 +142,27 @@ BEGIN
     END IF;
 
     -- 3) 目标名被占用：读出占用者完整定义（含被约束列）并与期望逐项比对
-    SELECT c.oid, c.confdeltype, c.confupdtype, frel.relname, fa.attname, a.attname,
-           format('%s on %s (column %s -> %s.%s, del=%s upd=%s)',
-                  c.conname, c.conrelid::regclass, a.attname, frel.relname, fa.attname,
-                  c.confdeltype, c.confupdtype)
-      INTO taken_oid, taken_del, taken_upd, taken_reftbl, taken_refcol, taken_col, taken_txt
+    SELECT c.oid, c.contype, c.confdeltype, c.confupdtype,
+           frel.relname, fa.attname, a.attname,
+           format('%s constraint %I on %s: %s',
+                  c.contype, c.conname, c.conrelid::regclass, pg_get_constraintdef(c.oid))
+      INTO taken_oid, taken_type, taken_del, taken_upd,
+           taken_reftbl, taken_refcol, taken_col, taken_txt
       FROM pg_constraint c
-      JOIN pg_class frel ON frel.oid = c.confrelid
-      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
-      JOIN pg_attribute fa ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
+      LEFT JOIN pg_class frel ON frel.oid = c.confrelid
+      LEFT JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+      LEFT JOIN pg_attribute fa ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
      WHERE c.conname = m.target_name
        AND c.conrelid = found_relid
        AND c.oid <> found_oid
      LIMIT 1;
 
     IF taken_oid IS NOT NULL THEN
-      IF taken_del <> expect_del OR taken_upd <> expect_upd
+      IF taken_type <> 'f' THEN
+        RAISE EXCEPTION
+          'qorg_fk_rename: target name % on %.% is occupied by a non-FK constraint: %',
+          m.target_name, m.tbl, m.col, taken_txt;
+      ELSIF taken_del <> expect_del OR taken_upd <> expect_upd
          OR taken_reftbl <> m.reftbl OR taken_refcol <> m.refcol
          OR taken_col <> m.col THEN
         RAISE EXCEPTION
@@ -189,25 +195,58 @@ BEGIN
          'agent_operation_completion_effects_completion_id_fk')
       ) AS t(tbl, col, reftbl, refcol, target_name)
   LOOP
+    -- 5a) 复验必须按完整 FK 结构定位，且恰好命中一条；不能让同列上的其他 FK 被误选。
+    SELECT count(*) INTO found_cnt
+      FROM pg_constraint c
+      JOIN pg_class rel      ON rel.oid  = c.conrelid
+      JOIN pg_namespace nsp  ON nsp.oid  = rel.relnamespace
+      JOIN pg_class frel     ON frel.oid = c.confrelid
+      JOIN pg_namespace fnsp ON fnsp.oid = frel.relnamespace
+      JOIN pg_attribute a    ON a.attrelid  = c.conrelid  AND a.attnum  = c.conkey[1]
+      JOIN pg_attribute fa   ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
+     WHERE c.contype = 'f'
+       AND array_length(c.conkey, 1) = 1
+       AND nsp.nspname = 'public'
+       AND fnsp.nspname = 'public'
+       AND rel.relname = m.tbl
+       AND a.attname   = m.col
+       AND frel.relname = m.reftbl
+       AND fa.attname   = m.refcol;
+
+    IF found_cnt <> 1 THEN
+      RAISE EXCEPTION
+        'qorg_fk_rename: post-check expected exactly one FK for %.% -> %.%, found %',
+        m.tbl, m.col, m.reftbl, m.refcol, found_cnt;
+    END IF;
+
+    -- 5b) 在已唯一定位的完整结构上复验名称与 referential actions。
     SELECT c.conname, c.confdeltype, c.confupdtype, frel.relname, fa.attname
       INTO found_name, found_del, found_upd, found_reftbl, found_refcol
       FROM pg_constraint c
       JOIN pg_class rel      ON rel.oid  = c.conrelid
       JOIN pg_namespace nsp  ON nsp.oid  = rel.relnamespace
       JOIN pg_class frel     ON frel.oid = c.confrelid
+      JOIN pg_namespace fnsp ON fnsp.oid = frel.relnamespace
       JOIN pg_attribute a    ON a.attrelid  = c.conrelid  AND a.attnum  = c.conkey[1]
       JOIN pg_attribute fa   ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
      WHERE c.contype = 'f'
+       AND array_length(c.conkey, 1) = 1
        AND nsp.nspname = 'public'
+       AND fnsp.nspname = 'public'
        AND rel.relname = m.tbl
-       AND a.attname   = m.col;
+       AND a.attname   = m.col
+       AND frel.relname = m.reftbl
+       AND fa.attname   = m.refcol;
 
     IF found_name IS DISTINCT FROM m.target_name
-       OR found_reftbl <> m.reftbl OR found_refcol <> m.refcol
-       OR found_del <> expect_del OR found_upd <> expect_upd THEN
+       OR found_reftbl IS DISTINCT FROM m.reftbl
+       OR found_refcol IS DISTINCT FROM m.refcol
+       OR found_del IS DISTINCT FROM expect_del
+       OR found_upd IS DISTINCT FROM expect_upd THEN
       RAISE EXCEPTION
-        'qorg_fk_rename: post-check failed for %.%: name=%, refs %.%, del=% upd=%',
-        m.tbl, m.col, found_name, found_reftbl, found_refcol, found_del, found_upd;
+        'qorg_fk_rename: post-check failed for %.% -> %.%: name=%, refs %.%, del=% upd=%',
+        m.tbl, m.col, m.reftbl, m.refcol,
+        found_name, found_reftbl, found_refcol, found_del, found_upd;
     END IF;
   END LOOP;
 

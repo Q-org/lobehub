@@ -2,6 +2,20 @@ diff --git a/packages/database/src/schemas/agentOperationCompletion.ts b/package
 index ce13463..b84c975 100644
 --- a/packages/database/src/schemas/agentOperationCompletion.ts
 +++ b/packages/database/src/schemas/agentOperationCompletion.ts
+@@ -1,12 +1,13 @@
+ import type { AgentOperationStatus } from '@lobechat/types';
+ import { sql } from 'drizzle-orm';
+ import {
+   check,
++  foreignKey,
+   index,
+   integer,
+   jsonb,
+   pgTable,
+   text,
+   uniqueIndex,
+   uuid,
+ } from 'drizzle-orm/pg-core';
 @@ -44,9 +44,7 @@ export const agentOperationCompletions = pgTable(
    'agent_operation_completions',
    {
@@ -42,7 +56,7 @@ index ce13463..b84c975 100644
      ),
      index('agent_operation_completion_effects_lease_idx').on(table.lockedUntil),
 +    // ADR-04: explicit name, deliberately 3-part: the 4-part form is impossible here.
-+    // 34 (table) + 14 (column) + 1 + 16 (ref table) + 3 (_id) + 3 (_fk) = 71 > 63,
++    // 34 (table) + 14 (column) + 1 + 27 (ref table) + 3 (_id) + 3 (_fk) = 82 > 63,
 +    // and PostgreSQL caps identifiers at NAMEDATALEN-1 = 63.
 +    foreignKey({
 +      columns: [table.completionId],

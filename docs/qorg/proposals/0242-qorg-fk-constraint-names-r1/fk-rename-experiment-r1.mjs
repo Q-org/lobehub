@@ -1,6 +1,6 @@
 // N3 / R1 证据脚本（v2）：用 PGlite（PostgreSQL 17.5 内核 WASM）验证 0242 RENAME 方案的真实行为。
-// 运行：node fk-rename-experiment-r1.mjs
-// 依赖：D:\dev\lobehub-qorg-message-ledger-db\packages\database\node_modules\@electric-sql\pglite
+// 运行（从仓库根目录）：node docs/qorg/proposals/0242-qorg-fk-constraint-names-r1/fk-rename-experiment-r1.mjs
+// 依赖：先在仓库根目录执行 pnpm install；@electric-sql/pglite 由 packages/database 声明。
 //
 // v2 相比 v1 的强化（对应 Director 的四项实施条件）：
 //   1. 建表不再手抄 DDL：直接执行仓库里真实的 0240 / 0241 迁移文件（旧约束名由 PG 自己产生，非拼接猜测）；
@@ -11,12 +11,13 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const { dirname, join } = path;
+const { dirname, join, resolve } = path;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const MIGDIR = 'D:/dev/lobehub-snapshots-wt/packages/database/migrations';
+const REPO_ROOT = resolve(HERE, '../../../../');
+const MIGDIR = resolve(REPO_ROOT, 'packages/database/migrations');
 
 const FIX_SQL = readFileSync(join(HERE, '0242_qorg_fk_constraint_names.sql'), 'utf8');
 const DOWN_SQL = readFileSync(join(HERE, '0242_down_qorg_fk_constraint_names.sql'), 'utf8');
@@ -29,7 +30,11 @@ const MIG_0102_FIRST = readFileSync(
 ).split('--> statement-breakpoint')[0];
 
 const { PGlite } =
-  await import('file:///D:/dev/lobehub-qorg-message-ledger-db/packages/database/node_modules/@electric-sql/pglite/dist/index.js');
+  await import(
+    pathToFileURL(
+      resolve(REPO_ROOT, 'packages/database/node_modules/@electric-sql/pglite/dist/index.js'),
+    ).href,
+  );
 
 // [表, 列, 被引用表, 被引用列, snapshot 里的名（R1 目标名）]
 const TARGETS = [
@@ -251,6 +256,26 @@ log('\n=== B1. 同表内目标名被【不同定义】的约束占用 → 必须
   await db0.exec(`ALTER TABLE "public"."${tbl}" DROP COLUMN "zz_other"`);
 }
 
+log('\n=== B3. 同表内目标名被 CHECK 约束占用 → 必须 fail loud ===');
+{
+  // 最后一条目标故意冲突：前三条已执行 rename 后失败，验证整份事务回滚。
+  const [tbl, col, , , target] = TARGETS[3];
+  const oldNames = await names(db0);
+  await db0.exec(
+    `ALTER TABLE "public"."${tbl}" ADD CONSTRAINT "${target}" CHECK ("${col}" IS NOT NULL)`,
+  );
+  const r = await runFix(db0);
+  check(!r.ok, 'CHECK 同名占用时上滚抛错', (r.msg || '').split('\n')[0]);
+  check(/non-FK constraint/.test(r.msg || '') && /check/i.test(r.msg || ''), '错误明确指出非 FK 约束及其定义');
+  const afterConflict = await names(db0);
+  check(
+    JSON.stringify(afterConflict) === JSON.stringify(oldNames),
+    '最后一条冲突导致前三条已执行的改名全部事务回滚',
+    afterConflict.join(' , '),
+  );
+  await db0.exec(`ALTER TABLE "public"."${tbl}" DROP CONSTRAINT "${target}"`);
+}
+
 log('\n=== B2. 同表内目标名被【相同定义】的约束占用（重复 FK） → 也必须 fail loud ===');
 {
   const [tbl, col, reftbl, , target] = TARGETS[0];
@@ -383,6 +408,33 @@ log('\n=== H. 回滚不得覆盖其他约束：同表内 _fkey 名被别的约�
   await db0.exec(`ALTER TABLE "public"."${tbl}" DROP COLUMN "zz_other"`);
   const r2 = await runDown(db0);
   check(r2.ok, '清掉占用后回滚恢复正常', (r2.msg || '').split('\n')[0]);
+}
+
+log('\n=== H2. 回滚目标名被 CHECK 约束占用时必须拒绝 ===');
+{
+  // 最后一条回滚目标冲突：前三条已 rename 回旧名后失败，验证 rollback 原子性。
+  const [tbl, col] = TARGETS[3];
+  const downTarget = `${tbl}_${col}_fkey`;
+  const up = await runFix(db0);
+  check(up.ok, '冲突测试前上滚成功');
+  const namesBeforeConflict = await names(db0);
+  await db0.exec(
+    `ALTER TABLE "public"."${tbl}" ADD CONSTRAINT "${downTarget}" CHECK ("${col}" IS NOT NULL)`,
+  );
+  const r = await runDown(db0);
+  check(!r.ok, 'CHECK 同名占用时回滚抛错', (r.msg || '').split('\n')[0]);
+  check(/refusing to overwrite/.test(r.msg || '') && /check/i.test(r.msg || ''), '回滚诊断包含 CHECK 类型及定义');
+  const namesAfterConflict = await names(db0);
+  check(
+    JSON.stringify(namesAfterConflict) === JSON.stringify(namesBeforeConflict),
+    '最后一条冲突导致前三条回滚改名全部事务回滚',
+    namesAfterConflict.join(' , '),
+  );
+  await db0.exec(`ALTER TABLE "public"."${tbl}" DROP CONSTRAINT "${downTarget}"`);
+  const r2 = await runDown(db0);
+  check(r2.ok, '移除 CHECK 占用后回滚成功');
+  const r3 = await runFix(db0);
+  check(r3.ok, '恢复上滚状态成功');
 }
 
 log('\n=== I. PATH-FRESH：空库全量重放 0240 → 0241 → 0242 ===');
