@@ -2,12 +2,12 @@
 
 **中文名称**：LobeHub Q 总体架构与设计蓝图  
 **文档编号**：LQ-ARCH-L0-001  
-**版本**：0.2-draft  
+**版本**：0.3-draft  
 **状态**：DRAFT — 未经 ROLE-QA 专业复核、Director 批准或冻结  
 **建立日期**：2026-12-27  
 **仓库**：`Q-org/lobehub`  
 **设计基线**：`canary@75207344dfb00702f22e88e7c042f829de65ef23`  
-**文档层级**：L0 — 项目总体架构与设计蓝图
+**文档层级**：ARCH-0 — 项目总体架构与设计蓝图
 
 > 本文件建立 LobeHub Q 的顶层设计框架与决策边界。它不是代码实现说明，不替代既有 N1/N6 v4 详细设计、风险登记或测试矩阵，也不构成任何未决事项的批准。凡缺少证据或正式裁决的内容，均明确标为 OPEN / BLOCKED / NOT VERIFIED，不得从本蓝图推定为已解决。
 
@@ -29,7 +29,7 @@
 1. 提议将 ARCH-0 作为 LobeHub Q 的最高层设计基准；ARCH-1 至 ARCH-4 的产物与其保持可追溯一致。若发现冲突，应提出 ADR/变更，不得静默改写已批准的架构决策。
 2. 现有 N1/N6 v4 对应 ARCH-2 详细设计；风险登记、测试矩阵和生产盘点对应 ARCH-3；L8 执行/审计报告对应 ARCH-4。
 3. 本版只提出架构治理框架和已知设计约束，不冻结具体实现，不改变既有项目阶段授权，也不追溯改变已批准或已冻结的 P1-2 v1 等既有基线。
-4. 本文件当前为 DRAFT。ROLE-QA（ROLE-QA（L4 复核职责）职责）独立复核与 Director 明确批准是后续独立闸门；批准前本提议不对下层产物产生新的约束，不得标记 APPROVED / FROZEN。
+4. 本文件当前为 DRAFT。ROLE-QA（L4 专业复核职责）独立复核与 Director 明确批准是后续独立闸门；批准前本提议不对下层产物产生新的约束，不得标记 APPROVED / FROZEN。
 
 ## 1. 项目使命与设计目标
 
@@ -102,7 +102,7 @@ flowchart TD
 
 ### 3.1 执行与 Operation 域
 
-负责一次 Agent Operation 的创建、预留、执行、恢复和终结。预留行的 ownership 必须以完整身份条件限定：`id + userId + workspaceId + topicId + agentId + status='idle'`。不得仅凭 operationId 或部分身份字段认领、消费或释放预留。状态变化还必须具有明确的允许转换和失败语义；涉及预留行时，必须区分 `idle`、`running` 与终态。任何回滚或释放机制都必须有实际数据层原语和测试证据支撑（静态依据：`agentOperation.ts:200-221`）。
+负责一次 Agent Operation 的创建、预留、执行、恢复和终结。预留行的 ownership 必须以完整身份条件限定：`id + userId + workspaceId + topicId + agentId + status='idle'`，身份字段比较须采用 `IS NOT DISTINCT FROM` 语义（NULL 与 NULL 等价），不得以普通 `=` 替代。不得仅凭 operationId 或部分身份字段认领、消费或释放预留。状态变化还必须具有明确的允许转换和失败语义；涉及预留行时，必须区分 `idle`、`running` 与终态。任何回滚或释放机制都必须有实际数据层原语和测试证据支撑（静态依据：`agentOperation.ts:200-221`）。
 
 ### 3.2 Hook Ingress & Validation 域
 
@@ -185,7 +185,7 @@ flowchart TD
 | AC-09（原始验收项） | 原文保留不等于通过；执行状态不得推定 | `Q-org/wei-agent@acc60042d79fa1b6347062aecc12de1194ac571d`：`QORG-L4-COMPLETION-N1-N6-ACCEPTANCE-CRITERIA-001-20261226.md`；SHA-256 `d0893e0b46c631fd5bcef4159025382a8145a21784c96b456f97ca314a8475f3` | OPEN / NOT RUN |
 | AC-09′（附加前置条件） | 与 AC-09 分开管理；(a)-(e) 任一不满足或不可验证即拒绝 | 同一归档 commit：`QORG-L4-AC09-LIFECYCLE-CRITERIA-006-20261226.md`；SHA-256 `620717514226f88f566c070cc579d1b68ec085795df452c20814949773127f0b` | OPEN / NOT RUN |
 | V4.1 判据材料 | 整改依赖 L4 对应条款原文与映射 | 补齐判据后由 L8 按授权范围整改 | BLOCKED |
-| 58 例基线 | 现有 N1/N6 v4 矩阵为 41 例；F 组 14 条来源为 AC-09′ 判据文件 §7，G 组 3 条来源为 F-ENG-6 复核/验收准备归档中的 G-1/G-2/G-3；41 + F14 + G3 = 58，全部仍为 NOT RUN | 逐项列名、执行并保留结果；不得只改总数 | NOT RUN / PENDING |
+| 58 例基线 | 现有 N1/N6 v4 矩阵为 41 例；F 组 14 条来源为 AC-09′ 判据文件 §7，G 组 3 条来源为 `ACCEPTANCE-PREP-008 §3` 中的 G-1/G-2/G-3（F-ENG-6 复核材料仅作引用）；41 + F14 + G3 = 58，全部仍为 NOT RUN | 逐项列名、执行并保留结果；不得只改总数 | NOT RUN / PENDING |
 
 本表状态必须随正式证据更新。任何一项状态变更均需附来源、日期、责任角色和证据位置。
 
@@ -213,7 +213,7 @@ flowchart TD
 1. 变更动机与影响范围；
 2. 对应 ADR 或明确说明无需 ADR 的理由；
 3. 证据与来源等级；
-4. 对 L1/L2/L3/L4 产物的影响分析；
+4. 对 ARCH-1/ARCH-2/ARCH-3/ARCH-4 产物的影响分析；
 5. 回归测试与验收影响；
 6. 责任人、复核人和批准状态；
 7. 完整差异及 SHA-256。
@@ -225,7 +225,7 @@ flowchart TD
 - **Director**：作出项目计划明确归属 Director 的正式裁决与阶段批准。
 - **独立质量审查**：检查跨文档一致性、证据完整性、越权和反向缺陷；不替代上述专业结论或正式批准。
 
-本 L0 在取得 ROLE-QA（L4 复核职责）意见及 Director 明确批准前，维持 DRAFT。
+本 L0 在取得 ROLE-QA（L4 专业复核方）的复核意见及 Director 明确批准前，维持 DRAFT。
 
 ## 10. 交付与远端验证规则
 
@@ -253,7 +253,7 @@ Push 成功不等于内容已验证；Git blob SHA 不等于 SHA-256。只有分
 
 ## 11. 本版未决事项与下一步
 
-- [ ] ROLE-QA（L4 复核职责） L0 的项目边界、质量属性和阶段映射。
+- [ ] 由 ROLE-QA（L4 专业复核方）复核 L0 的项目边界、质量属性和阶段映射。
 - [ ] Director 对 L0 结构与治理层级作正式批准；如需修改，先形成差异意见。
 - [ ] 按本蓝图建立 L1 ADR 目录和 ADR 模板；不预填未裁决结论。
 - [ ] 将现有 N1/N6 详细设计、风险登记和测试矩阵逐项映射到 L0 逻辑域。
@@ -266,11 +266,11 @@ Push 成功不等于内容已验证；Git blob SHA 不等于 SHA-256。只有分
 
 | 术语 | 含义 |
 |---|---|
-| L0 | 项目总体架构与设计蓝图 |
-| L1 / ADR | 架构决策记录 |
-| L2 | 领域/组件详细设计 |
-| L3 | 风险、测试与生产验证基线 |
-| L4 | 实施与审计证据 |
+| ARCH-0 | 项目总体架构与设计蓝图 |
+| ARCH-1 / ADR | 架构决策记录 |
+| ARCH-2 | 领域/组件详细设计 |
+| ARCH-3 | 风险、测试与生产验证基线 |
+| ARCH-4 | 实施与审计证据 |
 | N1 | Hook parse 入口及统一身份校验相关设计面 |
 | N6 | Hook register 批量入口及唯一性校验相关设计面 |
 | R-A | runtime hooks 跨调用重复注册语义的待裁决边界 |
@@ -283,9 +283,11 @@ Push 成功不等于内容已验证；Git blob SHA 不等于 SHA-256。只有分
 - N1/N6 v4 测试矩阵：同一完整 commit，`R2-P1-2-N1-TEST-MATRIX.md`；blob `51596796d4da2ffd6dc8afe0dbafd5db50b5756c`；SHA-256 `ad99c6fd5f4c00b4811af7f3e0975afa5b263956a529bc173e8fb44fcab54b49`。
 - AC-09 原文与 AC-09′ 判据：`Q-org/wei-agent@acc60042d79fa1b6347062aecc12de1194ac571d`，归档分支 `delivery/l4-ac09-evidence`；AC-09 原文 SHA-256 `d0893e0b46c631fd5bcef4159025382a8145a21784c96b456f97ca314a8475f3`；AC-09′ 判据 SHA-256 `620717514226f88f566c070cc579d1b68ec085795df452c20814949773127f0b`。
 
-以上参考资料是设计输入，不代表其全部已通过 ROLE-QA（L4 复核职责）、测试或项目冻结。
+以上参考资料是设计输入，不代表其全部已通过 ROLE-QA（L4 专业复核）、测试或项目冻结。
 
 
-## 附录 C — v0.2 修订记录
+## 附录 C — v0.2/v0.3 修订记录
+
+本次 v0.3-draft 机械收尾：统一文档层级标识为 ARCH-0…ARCH-4，避免与 ROLE-QA（L4 专业复核职责）混用；修正重复/残损措辞；补充 ownership 条件的 NULL 等价比较语义；将 G 组来源更正为 ACCEPTANCE-PREP-008 §3。L0 继续保持 DRAFT。
 
 依据 ROLE-QA 独立复核：B-1 层级改用 ARCH-0…ARCH-4 并区分 ROLE-QA；M-1 标明恢复性当前不成立并挂接 F-ENG-6；M-2 锁定 N1/N6 v4 完整 commit、blob 与 SHA-256；M-3 补齐 AC-09/AC-09′ 权威归档位置并分开状态；M-4 拆分 W-store/R-store 并补 gate 短路；M-5 补全 ownership 身份不变量；M-6 将裁定语气改为提议并明确生效条件；MINOR 补充 58 例来源与 PUSH_FAILED 状态。本文仍为 DRAFT，不代表复核通过、Director 批准或冻结。
