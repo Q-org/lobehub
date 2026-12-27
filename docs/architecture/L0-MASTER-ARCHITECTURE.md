@@ -193,7 +193,7 @@ flowchart TD
 
 | 产物 | 层级 | 当前权威位置 / 用途 |
 |---|---|---|
-| 本文件 | L0 | `docs/architecture/L0-MASTER-ARCHITECTURE.md` |
+| 本文件 | ARCH-0 | `docs/architecture/L0-MASTER-ARCHITECTURE.md` |
 | Architecture Decision Records | ARCH-1 | `docs/architecture/decisions/`（后续建立；每项决策单独编号） |
 | N1/N6 v4 Design | ARCH-2 | `Q-org/wei-agent` 的 L8 R2 设计归档；LobeHub Q 项目仓库的正式镜像需单独核验 |
 | Risk Register | ARCH-3 | N1/N6 风险登记；记录风险、阻断、责任和处置状态 |
