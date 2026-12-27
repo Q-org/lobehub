@@ -2,8 +2,8 @@
 
 **中文名称**：LobeHub Q 总体架构与设计蓝图  
 **文档编号**：LQ-ARCH-L0-001  
-**版本**：0.1-draft  
-**状态**：DRAFT — 未经 L4 专业复核、Director 批准或冻结  
+**版本**：0.2-draft  
+**状态**：DRAFT — 未经 ROLE-QA 专业复核、Director 批准或冻结  
 **建立日期**：2026-12-27  
 **仓库**：`Q-org/lobehub`  
 **设计基线**：`canary@75207344dfb00702f22e88e7c042f829de65ef23`  
@@ -13,23 +13,23 @@
 
 ---
 
-## 0. 本版裁定与目标
+## 0. 本版提议与目标
 
 本项目采用分层设计基线：
 
 | 层级 | 名称 | 职责 | 主要产物 |
 |---|---|---|---|
-| L0 | Master Architecture & Design Blueprint | 定义系统目标、边界、架构视图、质量属性、演进路线和决策治理 | 本文件 |
-| L1 | Architecture Decision Records (ADR) | 记录单项架构决策、备选方案、证据、后果和批准状态 | ADR |
-| L2 | Domain / Component Detailed Design | 定义组件职责、接口契约、状态转换、失败语义和实现约束 | N1/N6 等详细设计 |
-| L3 | Quality & Verification Baseline | 风险、测试矩阵、生产盘点、验收标准和证据映射 | Risk Register、Test Matrix、Prod Inventory |
-| L4 | Implementation & Audit Evidence | 实施记录、运行结果、工程审计、差异与指纹 | 实施报告、审计报告、SHA-256 清单 |
+| ARCH-0 | Master Architecture & Design Blueprint | 定义系统目标、边界、架构视图、质量属性、演进路线和决策治理 | 本文件 |
+| ARCH-1 | Architecture Decision Records (ADR) | 记录单项架构决策、备选方案、证据、后果和批准状态 | ADR |
+| ARCH-2 | Domain / Component Detailed Design | 定义组件职责、接口契约、状态转换、失败语义和实现约束 | N1/N6 等详细设计 |
+| ARCH-3 | Quality & Verification Baseline | 风险、测试矩阵、生产盘点、验收标准和证据映射 | Risk Register、Test Matrix、Prod Inventory |
+| ARCH-4 | Implementation & Audit Evidence | 实施记录、运行结果、工程审计、差异与指纹 | 实施报告、审计报告、SHA-256 清单 |
 
-**裁定**：
-1. L0 是 LobeHub Q 的最高层设计基准；L1–L4 必须与 L0 一致，若发现冲突，应提出 ADR/变更，不得在下层文档静默改写顶层原则。
-2. 现有 N1/N6 v4 属于 L2 详细设计；其风险登记、测试矩阵和生产盘点属于 L3；L8 执行/审计报告属于 L4。
-3. 本版只确立架构治理框架和已知设计约束，不冻结具体实现，不改变既有项目阶段授权。
-4. 本文件当前为 DRAFT。L4 复核与 Director 批准是后续独立闸门；在批准前不得标记 APPROVED / FROZEN。
+**本版提议（尚未生效）**：
+1. 提议将 ARCH-0 作为 LobeHub Q 的最高层设计基准；ARCH-1 至 ARCH-4 的产物与其保持可追溯一致。若发现冲突，应提出 ADR/变更，不得静默改写已批准的架构决策。
+2. 现有 N1/N6 v4 对应 ARCH-2 详细设计；风险登记、测试矩阵和生产盘点对应 ARCH-3；L8 执行/审计报告对应 ARCH-4。
+3. 本版只提出架构治理框架和已知设计约束，不冻结具体实现，不改变既有项目阶段授权，也不追溯改变已批准或已冻结的 P1-2 v1 等既有基线。
+4. 本文件当前为 DRAFT。ROLE-QA（ROLE-QA（L4 复核职责）职责）独立复核与 Director 明确批准是后续独立闸门；批准前本提议不对下层产物产生新的约束，不得标记 APPROVED / FROZEN。
 
 ## 1. 项目使命与设计目标
 
@@ -77,15 +77,24 @@ LobeHub Q 依赖的代码基线、运行时、持久化介质、消息投递设�
 ```mermaid
 flowchart TD
   A[Agent Operation / Execution] --> B[Hook Ingress & Validation]
-  B --> C[Hook Lifecycle Stores]
-  C --> D[Hook Dispatch]
-  A --> E[Completion Lifecycle]
-  D --> E
+  B --> W[W-store: wire / durable hooks]
+  B --> R[R-store: runtime tool hooks]
+  W --> WD[Wire hook dispatch]
+  R --> RD[Runtime hook dispatch]
+  R --> GATE[eval-tool-gate]
+  GATE -->|mockedResult: short-circuit| STOP[Stop later runtime hooks]
+  GATE -->|no mock| CONN[eval-connector-bindings]
+  WD --> E[Completion Lifecycle]
+  RD --> E
+  STOP --> E
+  CONN --> E
   E --> F[Persistence & Delivery Boundary]
   F --> G[Retry / Recovery]
   H[Risk & Test Baseline] -. verifies .-> B
-  H -. verifies .-> C
-  H -. verifies .-> D
+  H -. verifies .-> W
+  H -. verifies .-> R
+  H -. verifies .-> WD
+  H -. verifies .-> RD
   H -. verifies .-> E
   H -. verifies .-> F
   I[Audit Evidence & Release Gates] -. governs .-> A
@@ -93,7 +102,7 @@ flowchart TD
 
 ### 3.1 执行与 Operation 域
 
-负责一次 Agent Operation 的创建、预留、执行、恢复和终结。其状态变化必须具有明确的身份条件、允许转换和失败语义。涉及预留行时，必须区分尚未消费的 `idle`、已开始的 `running` 以及终态；任何回滚或释放机制都必须有实际数据层原语和测试证据支撑。
+负责一次 Agent Operation 的创建、预留、执行、恢复和终结。预留行的 ownership 必须以完整身份条件限定：`id + userId + workspaceId + topicId + agentId + status='idle'`。不得仅凭 operationId 或部分身份字段认领、消费或释放预留。状态变化还必须具有明确的允许转换和失败语义；涉及预留行时，必须区分 `idle`、`running` 与终态。任何回滚或释放机制都必须有实际数据层原语和测试证据支撑（静态依据：`agentOperation.ts:200-221`）。
 
 ### 3.2 Hook Ingress & Validation 域
 
@@ -140,7 +149,7 @@ flowchart TD
 
 1. **一致性**：同一身份在同一作用域内的冲突行为确定、可测试。
 2. **原子性**：校验失败不产生半注册或不可解释的持久化残留。
-3. **恢复性**：冷恢复与重试路径不得静默降级为缺失关键 Hook。
+3. **恢复性（当前不成立，F-ENG-6 BLOCKED）**：目标是冷恢复与重试不得静默丢失关键 Hook；但当前已知链路为 `persistCompletion:461` 先落终态，随后派发异常，即使异常加入重抛白名单，重投仍可能被 `guards.ts:87-107` 的终态守卫 ACK，不能形成有效重放。仅加白名单不构成恢复保证；在 F-ENG-6 根因及可验证重放通道闭合前，本项只是目标属性，不代表当前能力。
 4. **可观测性**：错误类别、作用域、Operation 身份和处理结果可追踪。
 5. **安全性**：门禁 Hook 的优先级不可被普通观察 Hook 绕过。
 6. **可审计性**：每项验收结论都能定位到源文件、测试用例、执行记录和版本指纹。
@@ -155,8 +164,8 @@ flowchart TD
 | 阶段 | 目标 | 关键闸门 / 依赖 | 当前口径 |
 |---|---|---|---|
 | P0 | 裁决闸门：R-A、AC-09′、F-ENG-2/F-ENG-6 | Director 裁决；L4/L6/L7 提供对应证据与结论 | 未完成项不得视为关闭 |
-| P1 | V4 整改为 V4.1 | L8 按 L4 判据执行；L4 独立复核 | 判据原文缺失时阻断，不得自行解释 |
-| P2 | V4 冻结 | FAIL 整改到位；完整指纹；L4 判定 + Director 批准 | 未冻结 |
+| P1 | V4 整改为 V4.1 | L8 按 L4 判据执行；ROLE-QA 独立复核 | 判据原文缺失时阻断，不得自行解释 |
+| P2 | V4 冻结 | FAIL 整改到位；完整指纹；ROLE-QA 判定 + Director 批准 | 未冻结 |
 | P3 | V5 / N1-N6 实施 | R3 授权；R-A 边界明确；58 例基线实跑；L4 验收 + L7 工程审计 | 未授权/未验收项保持阻断 |
 | P4 | P1-2 收尾 / CB-01 | FIX-004 放行；消费者幂等独立立项 | 不得扩大为 exactly-once 承诺 |
 | P5 | R4 | 投递意图持久化独立立项 | 不与 N1/N6 混做 |
@@ -173,9 +182,10 @@ flowchart TD
 | F-ENG-2：预留 Operation 回滚原语 | 现有证据指出缺少通用删除行或 running→idle 回退原语 | L6 提交结论；由有权角色决定补原语或调整断言 | OPEN |
 | F-ENG-6：R-store 证据 | 当前设计证据指出 handler 不可序列化、缺少持久镜像且生命周期清理可能导致证据不可得 | L7 提交完整证据与 Q-1 映射；Director 裁定适用边界 | OPEN |
 | P1-B1 / P1-B2 | HookIdError 的异常传播/观察路径处理存在阻断项 | 按批准判据实施并由 L4/L7 复核 | BLOCKER |
-| AC-09 / AC-09′ | AC-09 保留项及 AC-09′ 冻结要求不可混用 | 取得 L4 原文、映射和正式冻结记录 | OPEN |
+| AC-09（原始验收项） | 原文保留不等于通过；执行状态不得推定 | `Q-org/wei-agent@acc60042d79fa1b6347062aecc12de1194ac571d`：`QORG-L4-COMPLETION-N1-N6-ACCEPTANCE-CRITERIA-001-20261226.md`；SHA-256 `d0893e0b46c631fd5bcef4159025382a8145a21784c96b456f97ca314a8475f3` | OPEN / NOT RUN |
+| AC-09′（附加前置条件） | 与 AC-09 分开管理；(a)-(e) 任一不满足或不可验证即拒绝 | 同一归档 commit：`QORG-L4-AC09-LIFECYCLE-CRITERIA-006-20261226.md`；SHA-256 `620717514226f88f566c070cc579d1b68ec085795df452c20814949773127f0b` | OPEN / NOT RUN |
 | V4.1 判据材料 | 整改依赖 L4 对应条款原文与映射 | 补齐判据后由 L8 按授权范围整改 | BLOCKED |
-| 58 例基线 | 现有 N1/N6 v4 矩阵为 41 例，F 组 14 + G 组 3 需按项目基线纳入 | 逐项列名、执行并保留结果；不得只改总数 | NOT RUN / PENDING |
+| 58 例基线 | 现有 N1/N6 v4 矩阵为 41 例；F 组 14 条来源为 AC-09′ 判据文件 §7，G 组 3 条来源为 F-ENG-6 复核/验收准备归档中的 G-1/G-2/G-3；41 + F14 + G3 = 58，全部仍为 NOT RUN | 逐项列名、执行并保留结果；不得只改总数 | NOT RUN / PENDING |
 
 本表状态必须随正式证据更新。任何一项状态变更均需附来源、日期、责任角色和证据位置。
 
@@ -215,7 +225,7 @@ flowchart TD
 - **Director**：作出项目计划明确归属 Director 的正式裁决与阶段批准。
 - **独立质量审查**：检查跨文档一致性、证据完整性、越权和反向缺陷；不替代上述专业结论或正式批准。
 
-本 L0 在取得 L4 复核意见及 Director 明确批准前，维持 DRAFT。
+本 L0 在取得 ROLE-QA（L4 复核职责）意见及 Director 明确批准前，维持 DRAFT。
 
 ## 10. 交付与远端验证规则
 
@@ -232,6 +242,7 @@ flowchart TD
 - `LOCAL_ONLY`
 - `LOCAL_COMMIT_REPORTED`
 - `PUSH_PENDING`
+- `PUSH_FAILED`（Push 命令失败；保留原始错误，不以本地 commit 冒充远端交付）
 - `PUSHED / REMOTE_CONTENT_NOT_VERIFIED`
 - `REMOTE_VERIFIED`
 - `REVIEW_PENDING`
@@ -242,7 +253,7 @@ Push 成功不等于内容已验证；Git blob SHA 不等于 SHA-256。只有分
 
 ## 11. 本版未决事项与下一步
 
-- [ ] L4 复核 L0 的项目边界、质量属性和阶段映射。
+- [ ] ROLE-QA（L4 复核职责） L0 的项目边界、质量属性和阶段映射。
 - [ ] Director 对 L0 结构与治理层级作正式批准；如需修改，先形成差异意见。
 - [ ] 按本蓝图建立 L1 ADR 目录和 ADR 模板；不预填未裁决结论。
 - [ ] 将现有 N1/N6 详细设计、风险登记和测试矩阵逐项映射到 L0 逻辑域。
@@ -267,8 +278,14 @@ Push 成功不等于内容已验证；Git blob SHA 不等于 SHA-256。只有分
 
 ## 附录 B — 参考资料
 
-- N1/N6 v4 设计索引：`Q-org/wei-agent`, `delivery/l8-n1n6-v4`, `reports/L8-R2-DESIGNS-20261226/n1n6-v4/R2-INDEX.md`
-- N1/N6 v4 详细设计：`Q-org/wei-agent`, `delivery/l8-n1n6-v4`, `reports/L8-R2-DESIGNS-20261226/n1n6-v4/R2-P1-2-N1-DESIGN.md`
-- N1/N6 v4 测试矩阵：`Q-org/wei-agent`, `delivery/l8-n1n6-v4`, `reports/L8-R2-DESIGNS-20261226/n1n6-v4/R2-P1-2-N1-TEST-MATRIX.md`
+- N1/N6 v4 设计索引：`Q-org/wei-agent@3dbfa6f7eb17362518ece31d997cd6132d9170e4`，分支 `delivery/l8-n1n6-v4`，路径 `reports/L8-R2-DESIGNS-20261226/n1n6-v4/R2-INDEX.md`。
+- N1/N6 v4 详细设计：同一完整 commit，`R2-P1-2-N1-DESIGN.md`；blob `575ed0f2489b55c43d8dcade57efda8fd179d4f4`；SHA-256 `1c460cb3eca628a1af2439815fa7146a5ad97c00b54fa90e326d379f3d45b7f2`。
+- N1/N6 v4 测试矩阵：同一完整 commit，`R2-P1-2-N1-TEST-MATRIX.md`；blob `51596796d4da2ffd6dc8afe0dbafd5db50b5756c`；SHA-256 `ad99c6fd5f4c00b4811af7f3e0975afa5b263956a529bc173e8fb44fcab54b49`。
+- AC-09 原文与 AC-09′ 判据：`Q-org/wei-agent@acc60042d79fa1b6347062aecc12de1194ac571d`，归档分支 `delivery/l4-ac09-evidence`；AC-09 原文 SHA-256 `d0893e0b46c631fd5bcef4159025382a8145a21784c96b456f97ca314a8475f3`；AC-09′ 判据 SHA-256 `620717514226f88f566c070cc579d1b68ec085795df452c20814949773127f0b`。
 
-以上参考资料是设计输入，不代表其全部已通过 L4 复核、测试或项目冻结。
+以上参考资料是设计输入，不代表其全部已通过 ROLE-QA（L4 复核职责）、测试或项目冻结。
+
+
+## 附录 C — v0.2 修订记录
+
+依据 ROLE-QA 独立复核：B-1 层级改用 ARCH-0…ARCH-4 并区分 ROLE-QA；M-1 标明恢复性当前不成立并挂接 F-ENG-6；M-2 锁定 N1/N6 v4 完整 commit、blob 与 SHA-256；M-3 补齐 AC-09/AC-09′ 权威归档位置并分开状态；M-4 拆分 W-store/R-store 并补 gate 短路；M-5 补全 ownership 身份不变量；M-6 将裁定语气改为提议并明确生效条件；MINOR 补充 58 例来源与 PUSH_FAILED 状态。本文仍为 DRAFT，不代表复核通过、Director 批准或冻结。
