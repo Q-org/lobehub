@@ -106,7 +106,7 @@ flowchart TD
 
 ### 3.2 Hook Ingress & Validation 域
 
-负责从不同入口接收 Hook 配置，并在进入状态存储或派发前完成结构校验与身份唯一性校验。当前 N1/N6 v4 识别的入口包括 `parseSerializedHooks`、`register` 和 `registerRuntimeToolHooks`。跨入口规则、错误类型及校验顺序以经批准的 L2 设计和 ADR 为准。
+负责从不同入口接收 Hook 配置，并在进入状态存储或派发前完成结构校验与身份唯一性校验。当前 N1/N6 v4 识别的入口包括 `parseSerializedHooks`、`register` 和 `registerRuntimeToolHooks`。跨入口规则、错误类型及校验顺序以经批准的 ARCH-2 设计和 ADR 为准。
 
 ### 3.3 Hook Lifecycle Stores 域
 
@@ -155,7 +155,7 @@ flowchart TD
 6. **可审计性**：每项验收结论都能定位到源文件、测试用例、执行记录和版本指纹。
 7. **可发布性**：未通过阶段闸门的设计或代码不得被标记为已冻结/已放行。
 
-具体阈值、测试期望和判定方法由 L3 基线定义，并由相应责任角色复核；本 L0 不自行创造新的数值阈值。
+具体阈值、测试期望和判定方法由 ARCH-3 基线定义，并由相应责任角色复核；本 L0 不自行创造新的数值阈值。
 
 ## 6. 当前阶段路线与依赖
 
@@ -178,7 +178,7 @@ flowchart TD
 
 | 事项 | 已知边界 | 所需动作 | 状态 |
 |---|---|---|---|
-| R-A：runtime hooks 跨调用重复注册语义 | v4 将 R-A1/R-A2/R-A3 留给 Director；E-8 期望值 BLOCKED | Director 正式裁决并记录 ADR；同步 L2/L3 | OPEN / BLOCKED |
+| R-A：runtime hooks 跨调用重复注册语义 | v4 将 R-A1/R-A2/R-A3 留给 Director；E-8 期望值 BLOCKED | Director 正式裁决并记录 ADR；同步 ARCH-2/ARCH-3 | OPEN / BLOCKED |
 | F-ENG-2：预留 Operation 回滚原语 | 现有证据指出缺少通用删除行或 running→idle 回退原语 | L6 提交结论；由有权角色决定补原语或调整断言 | OPEN |
 | F-ENG-6：R-store 证据 | 当前设计证据指出 handler 不可序列化、缺少持久镜像且生命周期清理可能导致证据不可得 | L7 提交完整证据与 Q-1 映射；Director 裁定适用边界 | OPEN |
 | P1-B1 / P1-B2 | HookIdError 的异常传播/观察路径处理存在阻断项 | 按批准判据实施并由 L4/L7 复核 | BLOCKER |
@@ -194,12 +194,12 @@ flowchart TD
 | 产物 | 层级 | 当前权威位置 / 用途 |
 |---|---|---|
 | 本文件 | L0 | `docs/architecture/L0-MASTER-ARCHITECTURE.md` |
-| Architecture Decision Records | L1 | `docs/architecture/decisions/`（后续建立；每项决策单独编号） |
-| N1/N6 v4 Design | L2 | `Q-org/wei-agent` 的 L8 R2 设计归档；LobeHub Q 项目仓库的正式镜像需单独核验 |
-| Risk Register | L3 | N1/N6 风险登记；记录风险、阻断、责任和处置状态 |
-| Test Matrix | L3 | N1/N6 测试矩阵；未执行项必须保持 NOT RUN |
-| Production Inventory | L3 | 生产配置盘点；未连接/未验证的数据必须保持 UNVERIFIED |
-| L8 execution / audit reports | L4 | `Q-org/wei-agent` 控制面仓库；作为执行和审计记录 |
+| Architecture Decision Records | ARCH-1 | `docs/architecture/decisions/`（后续建立；每项决策单独编号） |
+| N1/N6 v4 Design | ARCH-2 | `Q-org/wei-agent` 的 L8 R2 设计归档；LobeHub Q 项目仓库的正式镜像需单独核验 |
+| Risk Register | ARCH-3 | N1/N6 风险登记；记录风险、阻断、责任和处置状态 |
+| Test Matrix | ARCH-3 | N1/N6 测试矩阵；未执行项必须保持 NOT RUN |
+| Production Inventory | ARCH-3 | 生产配置盘点；未连接/未验证的数据必须保持 UNVERIFIED |
+| L8 execution / audit reports | ARCH-4 | `Q-org/wei-agent` 控制面仓库；作为执行和审计记录 |
 
 控制面记录与项目正式设计交付物分仓管理：
 - `Q-org/wei-agent`：Agent 执行记录、工作日志、任务报告、审计/核验报告和控制面规范。
@@ -255,7 +255,7 @@ Push 成功不等于内容已验证；Git blob SHA 不等于 SHA-256。只有分
 
 - [ ] 由 ROLE-QA（L4 专业复核方）复核 L0 的项目边界、质量属性和阶段映射。
 - [ ] Director 对 L0 结构与治理层级作正式批准；如需修改，先形成差异意见。
-- [ ] 按本蓝图建立 L1 ADR 目录和 ADR 模板；不预填未裁决结论。
+- [ ] 按本蓝图建立 ARCH-1 ADR 目录和 ADR 模板；不预填未裁决结论。
 - [ ] 将现有 N1/N6 详细设计、风险登记和测试矩阵逐项映射到 L0 逻辑域。
 - [ ] 确认项目仓库内 N1/N6 正式镜像的远端分支与内容指纹；不得以控制面仓库副本替代。
 - [ ] 本文件经批准后升级版本与状态；冻结记录单独留档。
@@ -274,7 +274,7 @@ Push 成功不等于内容已验证；Git blob SHA 不等于 SHA-256。只有分
 | N1 | Hook parse 入口及统一身份校验相关设计面 |
 | N6 | Hook register 批量入口及唯一性校验相关设计面 |
 | R-A | runtime hooks 跨调用重复注册语义的待裁决边界 |
-| W-store / R-store | 当前项目计划中区分的两类证据/状态存储边界；具体定义以批准的 L2/ADR 为准 |
+| W-store / R-store | 当前项目计划中区分的两类证据/状态存储边界；具体定义以批准的 ARCH-2/ADR 为准 |
 
 ## 附录 B — 参考资料
 
