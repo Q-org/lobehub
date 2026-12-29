@@ -304,37 +304,86 @@ export class SkillParser {
    * Unzip Buffer using fflate
    */
   private unzipBuffer(buffer: Buffer): Promise<Record<string, Uint8Array>> {
-    return new Promise((resolve, reject) => {
-      let fileCount = 0;
-      let totalSize = 0;
-      fflateUnzip(
-        new Uint8Array(buffer),
-        {
-          filter(entry) {
-            if (++fileCount > MAX_ZIP_FILE_COUNT) {
-              throw new SkillParseError(
-                `Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`,
-              );
-            }
-            if (entry.originalSize > MAX_ZIP_FILE_SIZE) {
-              throw new SkillParseError(
-                `Skill package file "${entry.name}" exceeds the ${MAX_ZIP_FILE_SIZE} byte single-file limit`,
-              );
-            }
-            totalSize += entry.originalSize;
-            if (totalSize > MAX_ZIP_TOTAL_SIZE) {
-              throw new SkillParseError(
-                `Skill package exceeds the ${MAX_ZIP_TOTAL_SIZE} byte total extracted size limit`,
-              );
-            }
-            return true;
-          },
-        },
-        (error, unzipped) => {
-          if (error) reject(new SkillParseError('Failed to unzip buffer', error));
-          else resolve(unzipped);
-        },
+    // Validate declared sizes from the central directory before fflate allocates
+    // output buffers. Throwing from fflate's filter is converted to "invalid zip
+    // data", so limits must be checked before handing the archive to the decoder.
+    const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    const endRecordSignature = 0x0605_4b50;
+    const centralHeaderSignature = 0x0201_4b50;
+    let endRecord = -1;
+    const searchStart = Math.max(0, buffer.byteLength - 65_557);
+    for (let offset = buffer.byteLength - 22; offset >= searchStart; offset--) {
+      if (
+        view.getUint32(offset, true) === endRecordSignature &&
+        offset + 22 + view.getUint16(offset + 20, true) === buffer.byteLength
+      ) {
+        endRecord = offset;
+        break;
+      }
+    }
+    if (endRecord < 0) {
+      return Promise.reject(new SkillParseError('Invalid ZIP: missing or truncated end record'));
+    }
+
+    const entryCount = view.getUint16(endRecord + 10, true);
+    const directorySize = view.getUint32(endRecord + 12, true);
+    const directoryOffset = view.getUint32(endRecord + 16, true);
+    if (
+      entryCount === 0xffff ||
+      directoryOffset + directorySize !== endRecord ||
+      directoryOffset > endRecord
+    ) {
+      return Promise.reject(new SkillParseError('Invalid ZIP: unsupported or malformed directory'));
+    }
+    if (entryCount > MAX_ZIP_FILE_COUNT) {
+      return Promise.reject(
+        new SkillParseError(`Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`),
       );
+    }
+
+    let offset = directoryOffset;
+    let totalSize = 0;
+    for (let index = 0; index < entryCount; index++) {
+      if (offset + 46 > endRecord || view.getUint32(offset, true) !== centralHeaderSignature) {
+        return Promise.reject(new SkillParseError('Invalid ZIP: malformed central directory'));
+      }
+      const originalSize = view.getUint32(offset + 24, true);
+      const nameLength = view.getUint16(offset + 28, true);
+      const extraLength = view.getUint16(offset + 30, true);
+      const commentLength = view.getUint16(offset + 32, true);
+      if (offset + 46 + nameLength + extraLength + commentLength > endRecord) {
+        return Promise.reject(new SkillParseError('Invalid ZIP: truncated central directory entry'));
+      }
+      if (originalSize === 0xffff_ffff) {
+        return Promise.reject(new SkillParseError('Invalid ZIP: ZIP64 entries are not supported'));
+      }
+      if (originalSize > MAX_ZIP_FILE_SIZE) {
+        const name = buffer.toString('utf8', offset + 46, offset + 46 + nameLength);
+        return Promise.reject(
+          new SkillParseError(
+            `Skill package file "${name}" exceeds the ${MAX_ZIP_FILE_SIZE} byte single-file limit`,
+          ),
+        );
+      }
+      totalSize += originalSize;
+      if (totalSize > MAX_ZIP_TOTAL_SIZE) {
+        return Promise.reject(
+          new SkillParseError(
+            `Skill package exceeds the ${MAX_ZIP_TOTAL_SIZE} byte total extracted size limit`,
+          ),
+        );
+      }
+      offset += 46 + nameLength + extraLength + commentLength;
+    }
+    if (offset !== endRecord) {
+      return Promise.reject(new SkillParseError('Invalid ZIP: central directory size mismatch'));
+    }
+
+    return new Promise((resolve, reject) => {
+      fflateUnzip(new Uint8Array(buffer), (error, unzipped) => {
+        if (error) reject(new SkillParseError('Failed to unzip buffer', error));
+        else resolve(unzipped);
+      });
     });
   }
 
